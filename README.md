@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_portafolio`) · db02 réplica · db04 redis-cache (lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Sin código: solo documentación inicial |
+| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
 
 ## Qué hace
 
@@ -74,6 +74,17 @@ Es dinero: el saldo nunca puede quedar negativo, una orden no puede gastar el mi
 
 - La división 60/40 depende del escenario 6 (comisionistas), cuyo alcance sigue en negociación; el estado "Firmada por Comisionista" y la división aparecen en el enunciado de todos modos.
 - Divisas: los requerimientos mencionan varias bolsas y monedas (RF-14, RF-46, RF-50), sujeto a PV-01.
+
+## Ejecución local
+
+Esqueleto generado con Spring Initializr: Spring Boot 4.1.1, Maven, Java 17 (dependencias iniciales: web, validation, actuator). Las demás librerías del stack previsto se agregan cuando se implementen.
+
+```bash
+./mvnw test              # pruebas
+./mvnw spring-boot:run   # levanta el servicio en http://localhost:8080
+```
+
+Requiere JDK 17 o superior.
 
 ## Referencias
 
