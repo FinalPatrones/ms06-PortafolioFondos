@@ -27,3 +27,9 @@ cobertura de líneas 96,6 %. El `application.properties` de pruebas se movió a
 ## Pendiente
 - Conciliación del saldo con la cuenta de Alpaca; `liquidacion_comisionista` (escenario 6).
 - Colección Postman de la saga completa (hoy cubre el OTP).
+
+## Corrección pedida por SonarQube (PR #1)
+`cuenta_saldo.moneda` pasa de `CHAR(3)` a `VARCHAR(3)` ("Use VARCHAR2 instead of CHAR"; en
+PostgreSQL el equivalente es `VARCHAR`). Se cambió la V1 directamente porque ms06 aún no se ha
+desplegado: ninguna base tiene aplicada la migración y Flyway no verá un checksum distinto.
+`make calidad` sigue en verde (48 pruebas).

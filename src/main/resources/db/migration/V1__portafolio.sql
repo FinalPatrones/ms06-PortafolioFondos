@@ -36,7 +36,7 @@ INSERT INTO tipo_movimiento (codigo, descripcion, signo) VALUES
 -- ---------- Saldo y posiciones
 CREATE TABLE cuenta_saldo (
     usuario_id     UUID          PRIMARY KEY,
-    moneda         CHAR(3)       NOT NULL DEFAULT 'USD',
+    moneda         VARCHAR(3)    NOT NULL DEFAULT 'USD',
     disponible     NUMERIC(18,2) NOT NULL DEFAULT 0,
     reservado      NUMERIC(18,2) NOT NULL DEFAULT 0 CHECK (reservado >= 0),
     version        INTEGER       NOT NULL DEFAULT 0,
