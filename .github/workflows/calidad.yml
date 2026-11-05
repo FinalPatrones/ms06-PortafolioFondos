@@ -1,0 +1,24 @@
+# Calidad en cada PR hacia main, en los servidores de GitHub (no en la VPS):
+# javac -Werror, Checkstyle, PMD, pruebas y cobertura. Lo mismo que `make calidad`.
+name: Calidad
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  calidad:
+    name: Linters y pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Calidad
+        run: make calidad

@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_portafolio`) · db02 réplica · db04 redis-cache (lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Esqueleto del framework inicializado; sin lógica de negocio |
+| Estado | Código de un solo uso de depósitos y retiros (`POST /fondos/otp` y cliente de ms01, 4 nov); el resto del libro contable está pendiente |
 
 ## Qué hace
 
@@ -75,9 +75,23 @@ Es dinero: el saldo nunca puede quedar negativo, una orden no puede gastar el mi
 - La división 60/40 depende del escenario 6 (comisionistas), cuyo alcance sigue en negociación; el estado "Firmada por Comisionista" y la división aparecen en el enunciado de todos modos.
 - Divisas: los requerimientos mencionan varias bolsas y monedas (RF-14, RF-46, RF-50), sujeto a PV-01.
 
+## Calidad, pruebas e integración
+
+```bash
+make calidad       # javac -Werror + Checkstyle + PMD + pruebas + cobertura >= 80 % (lo mismo corre en calidad.yml)
+make integracion   # Postman: ms06 en :8106, ms01 en :8101 y ms08 simulado en :3108 ya levantados
+```
+
+`postman/ms06-fondos.postman_collection.json` registra y activa un inversionista en ms01 (código leído del buzón de ms08 simulado) y recorre `POST /fondos/otp`: 401 sin cabeceras de inf01, 403 restringido o interno, 400, 202, 429 con `Retry-After`, y valida el código con la referencia que arma ms06. ms01 debe correr con `MS01_REENVIO_ESPERA=3s` (ver el README de ms01). Documentación OpenAPI en `/docs/openapi.json` y Swagger UI en `/docs/`.
+
+| Variable | Por defecto | Uso |
+|---|---|---|
+| `MS01_URL` | `http://ms01:8080` | Endpoints internos de ms01 (red backend). |
+| `MS01_TIMEOUT` | `5s` | Conexión y lectura hacia ms01. |
+
 ## Ejecución local
 
-Esqueleto generado con Spring Initializr: Spring Boot 4.1.1, Maven, Java 17 (dependencias iniciales: web, validation, actuator). Las demás librerías del stack previsto se agregan cuando se implementen.
+Spring Boot 4.1.1, Maven, Java 17 (web, validation, actuator, restclient, springdoc). Las demás librerías del stack previsto se agregan cuando se implementen.
 
 ```bash
 ./mvnw test              # pruebas

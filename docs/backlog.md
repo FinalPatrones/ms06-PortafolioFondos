@@ -1,0 +1,18 @@
+# Backlog — ms06 Portafolio y Fondos
+
+Tareas propias de este repositorio. Las globales y de interoperabilidad están en `ProyectoFinal/backlog.md`.
+
+Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
+
+## Hecho
+
+- [x] 04-nov · **Código de un solo uso de depósitos y retiros** (AUD-218, apoyo de AUD-144; rama `feat/ms06/fondos/otp-deposito-retiro`, sin commit). Puerto `SegundoFactor` con el cliente de ms01 (`Ms01SegundoFactor`), `POST /fondos/otp`, usuario desde las cabeceras de inf01 y errores en problem+json. Apunte `docs/apuntes/2026-11-04-otp-deposito-retiro.md`.
+- [x] 04-nov · Primer contacto (§9 de `repositorios/CLAUDE.md`): Checkstyle + PMD + JaCoCo (80 %) en `mvn verify`, `Makefile`, `.github/workflows/calidad.yml`, `docs/` (backlog, apuntes, `pr/` ignorada), Postman y OpenAPI con springdoc.
+
+## Pendiente
+
+- [ ] AUD-143 (Alejo): modelo en 3FN (cuentas, movimientos, reservas, posiciones) con Flyway en `bd_portafolio`.
+- [ ] AUD-144 (Alejo): `POST /fondos/depositos` y `/fondos/retiros` con `Idempotency-Key`, llamando a `SegundoFactor.verificar` antes de ms05 (orden en `contratos.md`), y `SaldoActualizado` por outbox.
+- [ ] Prueba de integración del depósito y el retiro con el código, cuando existan los endpoints (hoy la colección valida el código directo contra ms01 con la referencia que arma ms06).
+- [ ] inf04: `location ^~ /ms06/docs/` en `nginx/acciones-ud-docs.conf` y el enlace en el índice `/docs/` (§10). `/api/fondos` ya llega a ms06.
+- [ ] Decidir si un comisionista puede depositar o retirar por un cliente (escenario 6). Hoy solo el `INVERSIONISTA` ACTIVO.

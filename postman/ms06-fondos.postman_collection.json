@@ -1,0 +1,639 @@
+{
+  "info": {
+    "name": "ms06 · Portafolio y Fondos",
+    "description": "Código de un solo uso de depósitos y retiros contra ms01 y ms08 (simulado). ms06 recibe el usuario en las cabeceras X-Usuario-* que pone inf01; aquí se mandan directo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Salud",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/actuator/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Documentación OpenAPI",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/docs/openapi.json",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const d = pm.response.json();",
+              "pm.test('200 con la especificación de ms06', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(d.openapi).to.match(/^3\\./);",
+              "  pm.expect(d.info.title).to.include('ms06');",
+              "});",
+              "pm.test('documenta POST /fondos/otp con JWT', () => {",
+              "  pm.expect(d.paths['/fondos/otp']).to.have.property('post');",
+              "  pm.expect(d.components.securitySchemes.jwt.scheme).to.eql('bearer');",
+              "  pm.expect(d.servers.map((s) => s.url)).to.include('/api');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Swagger UI",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/docs/index.html",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms01 · registrar un inversionista",
+      "request": {
+        "method": "POST",
+        "url": "{{ms01Url}}/auth/registro",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Real-IP",
+            "value": "190.85.10.20"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"nombre\": \"Ana\",\n  \"apellido\": \"Pérez\",\n  \"correo\": \"{{correo}}\",\n  \"telefono\": \"{{telefono}}\",\n  \"contrasena\": \"{{contrasena}}\",\n  \"identificacion\": {\n    \"tipoDocumento\": \"CC\",\n    \"numeroDocumento\": \"{{documento}}\",\n    \"fechaNacimiento\": \"1998-04-12\",\n    \"paisCiudadania\": \"COL\",\n    \"paisNacimiento\": \"COL\",\n    \"paisResidenciaFiscal\": \"COL\"\n  },\n  \"direccion\": {\n    \"linea\": \"Calle 40 # 8-50\",\n    \"ciudad\": \"Bogotá\",\n    \"departamento\": \"Cundinamarca\",\n    \"codigoPostal\": \"110231\",\n    \"pais\": \"COL\"\n  },\n  \"origenFondos\": [\n    \"EMPLEO\",\n    \"AHORROS\"\n  ],\n  \"declaraciones\": {\n    \"personaControl\": false,\n    \"afiliadoBolsaFinra\": false,\n    \"politicamenteExpuesto\": false,\n    \"familiarExpuesto\": false\n  },\n  \"perfil\": {\n    \"nivelExperiencia\": \"PRINCIPIANTE\",\n    \"interesesMercado\": [\n      \"NASDAQ\"\n    ],\n    \"interesesSector\": [\n      \"TECNOLOGIA\"\n    ]\n  },\n  \"aceptaAcuerdoCliente\": true\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// Correo y documento únicos por ejecución para poder repetir la colección.",
+              "pm.collectionVariables.set('correo', `ana+${Date.now()}@ejemplo.com`);",
+              "pm.collectionVariables.set('documento', String(Math.floor(1e9 + Math.random() * 9e9)));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('usuarioId', pm.response.json().id);",
+              "pm.collectionVariables.set('canal', pm.response.json().verificacion.canal);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · leer el código de verificación",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{ms08Url}}/interno/envios/simulados?destino={{telefonoQuery}}",
+          "host": [
+            "{{ms08Url}}"
+          ],
+          "path": [
+            "interno",
+            "envios",
+            "simulados"
+          ],
+          "query": [
+            {
+              "key": "destino",
+              "value": "{{telefonoQuery}}"
+            }
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// El \"+\" sin codificar llega como espacio en la query.",
+              "// El código va al correo (MS01_MFA_CANAL=correo, por defecto) o al teléfono.",
+              "const contacto = pm.collectionVariables.get('canal') === 'correo' ? pm.collectionVariables.get('correo') : pm.variables.get('telefono');",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(contacto));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('codigo', /\\b(\\d{6})\\b/.exec(pm.response.json()[0].texto)[1]);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms01 · activar la cuenta",
+      "request": {
+        "method": "POST",
+        "url": "{{ms01Url}}/auth/registro/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"correo\": \"{{correo}}\",\n  \"codigo\": \"{{codigo}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 cuenta activa', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.json().estado).to.eql('ACTIVO');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código sin las cabeceras de inf01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"monto\": 150.5}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 en problem+json', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código con una cuenta restringida",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "OPERACIONES_RESTRINGIDAS"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"monto\": 150.5}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403: los restringidos no mueven dinero', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código siendo administrador",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "ADMINISTRADOR"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"DEPOSITO\", \"monto\": 10}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403: solo inversionistas', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código con un monto inválido",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"monto\": 1.005}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400 con el error en monto', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().errores).to.have.property('monto');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código con una operación inválida",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"COMPRA\", \"monto\": 10}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código de retiro",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"monto\": 150.5}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('202 con el desafío de ms01', () => {",
+              "  pm.response.to.have.status(202);",
+              "  const d = pm.response.json();",
+              "  pm.expect(d.canal).to.eql('correo');",
+              "  pm.expect(d.destino).to.include('***@');",
+              "  pm.expect(d.expiraEn).to.eql(300);",
+              "});",
+              "pm.test('la respuesta no trae el código', () => pm.expect(pm.response.text()).to.not.match(/\\b\\d{6}\\b/));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir otro código de inmediato",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "{{usuarioId}}"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"monto\": 150.5}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('429 con el Retry-After de ms01', () => {",
+              "  pm.response.to.have.status(429);",
+              "  pm.expect(pm.response.headers.get('Retry-After')).to.match(/^\\d+$/);",
+              "  pm.expect(pm.response.json().reintentarEn).to.be.a('number');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms08 · código del retiro",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{ms08Url}}/interno/envios/simulados?destino={{telefonoQuery}}",
+          "host": [
+            "{{ms08Url}}"
+          ],
+          "path": [
+            "interno",
+            "envios",
+            "simulados"
+          ],
+          "query": [
+            {
+              "key": "destino",
+              "value": "{{telefonoQuery}}"
+            }
+          ]
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              "// El \"+\" sin codificar llega como espacio en la query.",
+              "// El código va al correo (MS01_MFA_CANAL=correo, por defecto) o al teléfono.",
+              "const contacto = pm.collectionVariables.get('canal') === 'correo' ? pm.collectionVariables.get('correo') : pm.variables.get('telefono');",
+              "pm.variables.set('telefonoQuery', encodeURIComponent(contacto));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('ms08 recibió el código (modo simulado)', () => pm.response.to.have.status(200));",
+              "const texto = pm.response.json()[0].texto;",
+              "pm.collectionVariables.set('codigoOtp', /\\b(\\d{6})\\b/.exec(texto)[1]);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms01 · el código no sirve para otro monto",
+      "request": {
+        "method": "POST",
+        "url": "{{ms01Url}}/interno/usuarios/{{usuarioId}}/otp/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"referencia\": \"USD:150.00\", \"codigo\": \"{{codigoOtp}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('401 con intentos restantes', () => {",
+              "  pm.response.to.have.status(401);",
+              "  pm.expect(pm.response.json().intentosRestantes).to.be.a('number');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "ms01 · validar el código con la referencia de ms06",
+      "request": {
+        "method": "POST",
+        "url": "{{ms01Url}}/interno/usuarios/{{usuarioId}}/otp/verificar",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"RETIRO\", \"referencia\": \"USD:150.50\", \"codigo\": \"{{codigoOtp}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('204: ms06 armó la referencia USD:150.50 del monto 150.5', () => pm.response.to.have.status(204));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pedir código para un usuario que ms01 no conoce",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/fondos/otp",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-Usuario-Id",
+            "value": "00000000-0000-0000-0000-000000000000"
+          },
+          {
+            "key": "X-Usuario-Roles",
+            "value": "INVERSIONISTA"
+          },
+          {
+            "key": "X-Usuario-Estado",
+            "value": "ACTIVO"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"operacion\": \"DEPOSITO\", \"monto\": 10}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('403: el 404 de ms01 no revela nada', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "correo",
+      "value": ""
+    },
+    {
+      "key": "documento",
+      "value": ""
+    },
+    {
+      "key": "usuarioId",
+      "value": ""
+    },
+    {
+      "key": "canal",
+      "value": ""
+    },
+    {
+      "key": "codigo",
+      "value": ""
+    },
+    {
+      "key": "codigoOtp",
+      "value": ""
+    }
+  ]
+}
