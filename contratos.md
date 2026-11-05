@@ -1,6 +1,6 @@
 # Contratos — ms06 Portafolio y Fondos
 
-> **Estado: borrador.** Solo se enuncian los endpoints y eventos que debe tener el servicio. Los esquemas de petición y respuesta, los códigos de error y el versionado se definirán durante el desarrollo. **Implementado (4 nov):** `POST /fondos/otp` y el cliente del código de ms01 (sección "Depósitos y retiros con código").
+> **Estado (5-nov):** implementados los endpoints de fondos, portafolio, PyG, parámetros de comisión y los internos de la saga. Esquemas completos en `/docs/openapi.json` (por la IP: `/ms06/docs/`). Errores RFC 9457 con `codigo` (`FONDOS_INSUFICIENTES`, `ACCIONES_INSUFICIENTES`, `NO_ENCONTRADO`, `DATOS_INVALIDOS`, `SIN_PERMISO`). Pendiente: `/comisionistas/me/liquidaciones`. **Implementado (4 nov):** `POST /fondos/otp` y el cliente del código de ms01 (sección "Depósitos y retiros con código").
 
 **Convenciones de rutas**
 
@@ -19,12 +19,15 @@
 | POST | `/fondos/retiros` | JWT · inversionista ACTIVO | Retiro con código e `Idempotency-Key`; no supera el disponible (AUD-144). |
 | GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros. |
 | GET | `/fondos/movimientos/{id}` | JWT | Desglose: valor, comisión de Acciones UD y comisión del comisionista. |
+| POST | `/fondos/otp` | JWT · inversionista ACTIVO | Envía el código de un solo uso (ms01) atado a operación y monto. |
+| POST | `/fondos/depositos`, `/fondos/retiros` | JWT · inversionista ACTIVO | `{monto, codigo}`; cabecera `Idempotency-Key` opcional. |
 | GET | `/pyg?desde=&hasta=` | JWT | Ganancias y pérdidas en el periodo. |
 | GET | `/comisionistas/me/liquidaciones` | JWT · comisionista | Liquidación del comisionista autenticado. |
 | GET, PUT | `/admin/comisiones/parametros` | JWT · administrador | Porcentaje por mercado y división Acciones UD / comisionista. |
 | POST | `/interno/fondos/validar` | Interno (ms04) | Valida fondos (compra) o acciones (venta). |
 | POST | `/interno/comisiones/calcular` | Interno (ms04) | Calcula la comisión de una orden. |
-| POST, DELETE | `/interno/reservas` | Interno (ms04) | Crea o libera una reserva de saldo (saga). |
+| POST | `/interno/reservas` | Interno (ms04) | Crea la reserva de fondos o acciones (idempotente por `ordenId`). |
+| DELETE | `/interno/reservas/{reservaId}` | Interno (ms04) | Libera lo que quede de la reserva. |
 
 ## Depósitos y retiros con código (HU-33 · RF-35 · CU-22)
 
@@ -60,6 +63,7 @@ Si ms05 falla después de validar el código, el usuario pide uno nuevo.
 | `SaldoActualizado` | `/critico` → `/soporte` | ms08, ms10, ms13 |
 | `PortafolioActualizado` | `/critico` → `/soporte` | ms08, ms10, ms13 |
 | `ComisionLiquidada` | `/critico` → `/soporte` | ms09, ms10 |
+| `FondosDepositados` / `FondosRetirados` | `/critico` → `/soporte` | ms05 (transferencia en Alpaca), ms09 |
 
 ## Eventos consumidos (con inbox por `event_id`)
 

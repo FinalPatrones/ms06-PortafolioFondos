@@ -16,3 +16,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 - [ ] Prueba de integración del depósito y el retiro con el código, cuando existan los endpoints (hoy la colección valida el código directo contra ms01 con la referencia que arma ms06).
 - [ ] inf04: `location ^~ /ms06/docs/` en `nginx/acciones-ud-docs.conf` y el enlace en el índice `/docs/` (§10). `/api/fondos` ya llega a ms06.
 - [ ] Decidir si un comisionista puede depositar o retirar por un cliente (escenario 6). Hoy solo el `INVERSIONISTA` ACTIVO.
+
+## 2026-11-05 · Sprint 4 (rama `feat/ms06/fondos/libro-contable-saga`)
+- [x] S4-01 modelo 3FN · S4-02 depósito y retiro con OTP · S4-03 comisión 2 % y 60/40.
+- [x] S4-08 liquidación y compensación con inbox · S4-10 portafolio valorizado y saldo.
+- [ ] Conciliación con Alpaca, liquidación de comisionistas, colección Postman de la saga.
