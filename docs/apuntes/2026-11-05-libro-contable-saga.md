@@ -33,3 +33,11 @@ cobertura de líneas 96,6 %. El `application.properties` de pruebas se movió a
 PostgreSQL el equivalente es `VARCHAR`). Se cambió la V1 directamente porque ms06 aún no se ha
 desplegado: ninguna base tiene aplicada la migración y Flyway no verá un checksum distinto.
 `make calidad` sigue en verde (48 pruebas).
+
+## Pruebas de apoyo (AUD-222, AUD-223)
+- `ConcurrenciaReservasTest` (PostgreSQL real): 8 ventas de 3 acciones a la vez sobre 10 → pasan
+  exactamente 3 y quedan 9 reservadas; 8 compras de USD 300 sobre USD 1 000 → pasan 3, disponible
+  100 y reservado 900. Demuestra que el `FOR UPDATE` evita el doble gasto y la sobreventa.
+- `ValorizacionTest`: costo promedio ponderado, venta sin cambiar el costo, PyG no realizada con
+  precio al alza, a la baja y sin precio, redondeo HALF_UP de la comisión y cierre de la reserva.
+`make calidad`: 55 pruebas.
