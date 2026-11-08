@@ -65,6 +65,55 @@ Si ms05 falla después de validar el código, el usuario pide uno nuevo.
 | `ComisionLiquidada` | `/critico` → `/soporte` | ms09, ms10 |
 | `FondosDepositados` / `FondosRetirados` | `/critico` → `/soporte` | ms05 (transferencia en Alpaca), ms09 |
 
+Todos van al exchange `acciones.eventos` con la clave de enrutamiento igual al nombre del evento, `message_id` = `eventId`, `type` = tipo y `correlation_id` = `ordenId` cuando lo hay. El sobre es plano: `eventId`, `tipo`, `version` (1), `productor` (`ms06`) y `ocurridoEn` al mismo nivel que los datos. Montos y cantidades van como **texto decimal** (`toPlainString`), nunca como número.
+
+### `SaldoActualizado` (versión 1)
+
+Sale en la misma transacción de **todo** cambio de saldo: reserva de una compra, liberación (cancelación, rechazo o sobrante), liquidación de compra o venta, depósito y retiro.
+
+```json
+{
+  "eventId": "5b0c7a7e-3f7e-4a43-9c0e-2d7a1c4f9a10", "tipo": "SaldoActualizado", "version": 1,
+  "productor": "ms06", "ocurridoEn": "2026-11-09T15:00:02.418Z",
+  "usuarioId": "8f14e45f-ceea-467f-a0e5-6f2b2c1d9e01",
+  "disponible": "8450.25", "reservado": "1530.00", "moneda": "USD",
+  "movimientoId": null, "tipoMovimiento": "RESERVA", "monto": "-1530.00",
+  "ordenId": "c9a1d3e2-7b44-4f0a-8d61-3e5b2a9c7f11"
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `usuarioId` | Dueño de la cuenta (ms13 enruta por él). |
+| `disponible`, `reservado` | Saldos **después** del cambio, con 2 decimales. Son la foto completa: el consumidor no necesita sumar. |
+| `tipoMovimiento` | `RESERVA`, `LIBERACION`, `COMPRA`, `VENTA`, `DEPOSITO` o `RETIRO`. |
+| `monto` | Cambio del disponible con signo (2 decimales): negativo al reservar, comprar o retirar. |
+| `movimientoId` | Movimiento del libro; `null` en `RESERVA` y `LIBERACION`, que no son movimientos. |
+| `ordenId` | Orden que lo causó; `null` en depósitos y retiros. |
+
+### `PortafolioActualizado` (versión 1)
+
+Sale al liquidar una ejecución (`OrdenEjecutada` u `OrdenEjecucionParcial`), con la posición resultante del ticker.
+
+```json
+{
+  "eventId": "0e7d2c51-9b8a-4f3e-a1c2-77d9e4b6f023", "tipo": "PortafolioActualizado", "version": 1,
+  "productor": "ms06", "ocurridoEn": "2026-11-09T15:00:05.102Z",
+  "usuarioId": "8f14e45f-ceea-467f-a0e5-6f2b2c1d9e01",
+  "ticker": "AAPL", "mercadoCodigo": "NASDAQ",
+  "cantidad": "8", "costoPromedio": "189.4200",
+  "ordenId": "c9a1d3e2-7b44-4f0a-8d61-3e5b2a9c7f11", "pygRealizada": null
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `cantidad` | Acciones que quedan **después** de la liquidación, sin ceros a la derecha (`"0"` si se vendió todo). |
+| `costoPromedio` | Costo promedio de la posición, 4 decimales. |
+| `pygRealizada` | Solo en ventas: ingreso neto menos costo base de lo vendido (2 decimales); `null` en compras. |
+
+ms13 los reenvía al navegador como el mensaje `saldo`. La valorización a precio de mercado no viaja en el evento: la pantalla la pide a `GET /portafolio`.
+
 ## Eventos consumidos (con inbox por `event_id`)
 
 | Evento | Publicador | Efecto en ms06 |

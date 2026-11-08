@@ -11,10 +11,11 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Pendiente
 
+- [x] AUD-143 y AUD-144: hechos en el Sprint 4 (S4-01 y S4-02, sección de abajo); `SaldoActualizado` sale por outbox en depósitos y retiros (`FondosServicio`).
 - [x] 08-nov · **AUD-152: lecturas pesadas desde db02** (rama `feat/ms06/portafolio/lecturas-db02`): `LecturasDb02` con pool propio de solo lectura (`readOnlyMode=always`); saldo, reservas, validaciones y detalle de un movimiento siguen en db01. Sin `DB02_*` lee del primario. Apunte `docs/apuntes/2026-11-08-lecturas-db02.md`. Depende de inf05 `feat/inf05/bases-datos/db02-ms06` para recibir `DB02_*` en la VPS.
-
 - [ ] AUD-143 (Alejo): modelo en 3FN (cuentas, movimientos, reservas, posiciones) con Flyway en `bd_portafolio`.
 - [ ] AUD-144 (Alejo): `POST /fondos/depositos` y `/fondos/retiros` con `Idempotency-Key`, llamando a `SegundoFactor.verificar` antes de ms05 (orden en `contratos.md`), y `SaldoActualizado` por outbox.
+
 - [ ] Prueba de integración del depósito y el retiro con el código, cuando existan los endpoints (hoy la colección valida el código directo contra ms01 con la referencia que arma ms06).
 - [ ] inf04: `location ^~ /ms06/docs/` en `nginx/acciones-ud-docs.conf` y el enlace en el índice `/docs/` (§10). `/api/fondos` ya llega a ms06.
 - [ ] Decidir si un comisionista puede depositar o retirar por un cliente (escenario 6). Hoy solo el `INVERSIONISTA` ACTIVO.
