@@ -25,7 +25,8 @@ import org.springframework.stereotype.Repository;
 /**
  * Acceso a {@code bd_portafolio} con SQL explícito. Los métodos {@code ...ParaActualizar}
  * bloquean la fila ({@code SELECT ... FOR UPDATE}) y deben llamarse dentro de una
- * transacción: así dos órdenes simultáneas no gastan el mismo saldo.
+ * transacción: así dos órdenes simultáneas no gastan el mismo saldo. Las lecturas pesadas
+ * (portafolio, PyG y lista de movimientos) están en {@link LecturasDb02}.
  */
 @Repository
 public class LibroContable {
@@ -76,12 +77,6 @@ public class LibroContable {
     public Optional<Posicion> posicion(UUID usuarioId, String ticker) {
         return jdbc.sql("SELECT * FROM posicion WHERE usuario_id = :usuario AND ticker = :ticker AND cantidad > 0")
             .param(USUARIO, usuarioId).param(TICKER, ticker).query((rs, n) -> posicionDe(rs)).optional();
-    }
-
-    /** Posiciones abiertas (cantidad mayor que cero), por ticker. */
-    public List<Posicion> posiciones(UUID usuarioId) {
-        return jdbc.sql("SELECT * FROM posicion WHERE usuario_id = :usuario AND cantidad > 0 ORDER BY ticker")
-            .param(USUARIO, usuarioId).query((rs, n) -> posicionDe(rs)).list();
     }
 
     public void guardar(Posicion p) {
@@ -154,22 +149,6 @@ public class LibroContable {
             .param("id", id).param(USUARIO, usuarioId).query((rs, n) -> movimientoDe(rs)).optional();
     }
 
-    /** Movimientos del usuario, del más reciente al más viejo. Los filtros nulos no se aplican. */
-    public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, Instant desde, Instant hasta,
-            int limite, int salto) {
-        return jdbc.sql("""
-            SELECT * FROM movimiento
-            WHERE usuario_id = :usuario
-              AND (CAST(:tipo AS VARCHAR) IS NULL OR tipo = :tipo)
-              AND (CAST(:desde AS TIMESTAMPTZ) IS NULL OR ocurrido_en >= :desde)
-              AND (CAST(:hasta AS TIMESTAMPTZ) IS NULL OR ocurrido_en < :hasta)
-            ORDER BY ocurrido_en DESC, id
-            LIMIT :limite OFFSET :salto""")
-            .param(USUARIO, usuarioId).param("tipo", tipo == null ? null : tipo.name())
-            .param("desde", desde == null ? null : fecha(desde)).param("hasta", hasta == null ? null : fecha(hasta))
-            .param("limite", limite).param("salto", salto).query((rs, n) -> movimientoDe(rs)).list();
-    }
-
     // ---------------------------------------------------------------- comision y pyg
 
     public void insertarComision(UUID movimientoId, ComisionCobrada c) {
@@ -202,16 +181,6 @@ public class LibroContable {
             .query((rs, n) -> new PygRealizada(rs.getBigDecimal("costo_base"), rs.getBigDecimal("ingreso"),
                 rs.getBigDecimal("resultado")))
             .optional();
-    }
-
-    /** Suma de la ganancia o pérdida realizada del usuario en [desde, hasta). */
-    public BigDecimal pygRealizada(UUID usuarioId, Instant desde, Instant hasta) {
-        return jdbc.sql("""
-            SELECT COALESCE(SUM(p.resultado), 0) FROM pyg_realizada p
-            JOIN movimiento m ON m.id = p.movimiento_id
-            WHERE m.usuario_id = :usuario AND m.ocurrido_en >= :desde AND m.ocurrido_en < :hasta""")
-            .param(USUARIO, usuarioId).param("desde", fecha(desde)).param("hasta", fecha(hasta))
-            .query(BigDecimal.class).single();
     }
 
     // ---------------------------------------------------------------- parametros
@@ -323,7 +292,7 @@ public class LibroContable {
             rs.getBigDecimal("disponible"), rs.getBigDecimal("reservado"), instante(rs, "actualizada_en"));
     }
 
-    private static Posicion posicionDe(ResultSet rs) throws SQLException {
+    static Posicion posicionDe(ResultSet rs) throws SQLException {
         return new Posicion(rs.getObject("usuario_id", UUID.class), rs.getString(TICKER),
             rs.getString("mercado_codigo"), rs.getBigDecimal("cantidad"), rs.getBigDecimal("cantidad_reservada"),
             rs.getBigDecimal("costo_promedio"), instante(rs, "actualizada_en"));
@@ -337,7 +306,7 @@ public class LibroContable {
             instante(rs, "creada_en"), instante(rs, "cerrada_en"));
     }
 
-    private static Movimiento movimientoDe(ResultSet rs) throws SQLException {
+    static Movimiento movimientoDe(ResultSet rs) throws SQLException {
         return new Movimiento(rs.getObject("id", UUID.class), rs.getObject("usuario_id", UUID.class),
             TipoMovimiento.valueOf(rs.getString("tipo")), rs.getObject("orden_id", UUID.class),
             rs.getObject("reserva_id", UUID.class), rs.getBigDecimal("monto"), rs.getString(TICKER),
