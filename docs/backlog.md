@@ -11,8 +11,8 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Pendiente
 
-- [ ] AUD-143 (Alejo): modelo en 3FN (cuentas, movimientos, reservas, posiciones) con Flyway en `bd_portafolio`.
-- [ ] AUD-144 (Alejo): `POST /fondos/depositos` y `/fondos/retiros` con `Idempotency-Key`, llamando a `SegundoFactor.verificar` antes de ms05 (orden en `contratos.md`), y `SaldoActualizado` por outbox.
+- [x] AUD-143 y AUD-144: hechos en el Sprint 4 (S4-01 y S4-02, sección de abajo); `SaldoActualizado` sale por outbox en depósitos y retiros (`FondosServicio`).
+- [x] 08-nov · Payloads de `SaldoActualizado` y `PortafolioActualizado` documentados en `contratos.md` para ms13 (Gateway tiempo real), ms08 y ms10 (rama `docs/ms06/eventos/payload-saldo-portafolio`).
 - [ ] Prueba de integración del depósito y el retiro con el código, cuando existan los endpoints (hoy la colección valida el código directo contra ms01 con la referencia que arma ms06).
 - [ ] inf04: `location ^~ /ms06/docs/` en `nginx/acciones-ud-docs.conf` y el enlace en el índice `/docs/` (§10). `/api/fondos` ya llega a ms06.
 - [ ] Decidir si un comisionista puede depositar o retirar por un cliente (escenario 6). Hoy solo el `INVERSIONISTA` ACTIVO.
