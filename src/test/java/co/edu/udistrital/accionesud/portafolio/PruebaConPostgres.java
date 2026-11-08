@@ -25,5 +25,9 @@ public abstract class PruebaConPostgres {
         registro.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registro.add("spring.datasource.username", POSTGRES::getUsername);
         registro.add("spring.datasource.password", POSTGRES::getPassword);
+        // db02 con su propio pool de solo lectura sobre la misma base, como en la VPS (db02 lógica).
+        registro.add("ms06.db02.url", POSTGRES::getJdbcUrl);
+        registro.add("ms06.db02.usuario", POSTGRES::getUsername);
+        registro.add("ms06.db02.clave", POSTGRES::getPassword);
     }
 }

@@ -8,6 +8,7 @@ import co.edu.udistrital.accionesud.portafolio.dominio.Movimiento.TipoMovimiento
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import co.edu.udistrital.accionesud.portafolio.dominio.PygRealizada;
 import co.edu.udistrital.accionesud.portafolio.eventos.Eventos;
+import co.edu.udistrital.accionesud.portafolio.libro.LecturasDb02;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
@@ -34,15 +35,17 @@ public class FondosServicio {
     private static final int TAMANO_MAXIMO = 100;
 
     private final LibroContable libro;
+    private final LecturasDb02 lecturas;
     private final SegundoFactor segundoFactor;
     private final ReservasServicio reservas;
     private final Eventos eventos;
     private final TransactionTemplate transaccion;
     private final Clock reloj;
 
-    public FondosServicio(LibroContable libro, SegundoFactor segundoFactor, ReservasServicio reservas,
-            Eventos eventos, TransactionTemplate transaccion, Clock reloj) {
+    public FondosServicio(LibroContable libro, LecturasDb02 lecturas, SegundoFactor segundoFactor,
+            ReservasServicio reservas, Eventos eventos, TransactionTemplate transaccion, Clock reloj) {
         this.libro = libro;
+        this.lecturas = lecturas;
         this.segundoFactor = segundoFactor;
         this.reservas = reservas;
         this.eventos = eventos;
@@ -57,7 +60,7 @@ public class FondosServicio {
     public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, Instant desde, Instant hasta,
             int pagina, int tamano) {
         int limite = Math.max(1, Math.min(tamano, TAMANO_MAXIMO));
-        return libro.movimientos(usuarioId, tipo, desde, hasta, limite, Math.max(0, pagina) * limite);
+        return lecturas.movimientos(usuarioId, tipo, desde, hasta, limite, Math.max(0, pagina) * limite);
     }
 
     public Detalle detalle(UUID usuarioId, UUID movimientoId) {
