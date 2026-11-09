@@ -26,7 +26,7 @@ public record LimitesFondos(@DefaultValue("50000") BigDecimal limiteDiario,
     public Ventana ventana(Instant ahora) {
         LocalDate habil = diaHabil(ahora.atZone(zona).toLocalDate());
         // El lunes también reúne lo hecho el sábado y el domingo.
-        LocalDate desde = habil.getDayOfWeek() == DayOfWeek.MONDAY ? habil.minusDays(2) : habil;
+        LocalDate desde = DayOfWeek.MONDAY.equals(habil.getDayOfWeek()) ? habil.minusDays(2) : habil;
         return new Ventana(inicio(desde), inicio(habil.plusDays(1)), habil);
     }
 
