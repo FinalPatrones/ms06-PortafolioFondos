@@ -16,6 +16,10 @@ public class OperacionRechazadaException extends RuntimeException {
     public static final String NO_ENCONTRADO = "NO_ENCONTRADO";
     public static final String DATOS_INVALIDOS = "DATOS_INVALIDOS";
     public static final String SIN_PERMISO = "SIN_PERMISO";
+    /** Supera el monto diario que acepta el custodio (Alpaca sandbox: USD 50.000). */
+    public static final String LIMITE_DIARIO = "LIMITE_DIARIO";
+    /** Ya hizo las operaciones permitidas hoy (Alpaca: una transferencia ACH por día hábil y sentido). */
+    public static final String LIMITE_OPERACIONES = "LIMITE_OPERACIONES";
 
     private final String codigo;
 

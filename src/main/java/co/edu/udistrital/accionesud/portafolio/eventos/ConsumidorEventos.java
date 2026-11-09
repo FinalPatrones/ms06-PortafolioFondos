@@ -12,7 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Consumidor de {@code ms06.eventos} en {@code /critico} (la declara inf05 con sus bindings:
- * OrdenEjecutada, OrdenEjecucionParcial, OrdenRechazada y OrdenCancelada). Un mensaje que
+ * OrdenEjecutada, OrdenEjecucionParcial, OrdenRechazada, OrdenCancelada y TransferenciaRechazada). Un mensaje que
  * no cumple el contrato va directo a la DLQ; un error de db01 se reintenta y luego también.
  */
 @Component

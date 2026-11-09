@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 09-nov · Compensación de fondos (`TransferenciaRechazada` → `REVERSO_DEPOSITO`/`REVERSO_RETIRO`) y límites del custodio (USD 50.000 y una operación por día hábil y sentido) al pedir el código y al confirmar. Rama `fix/ms06/fondos/compensacion-y-limites`. Apunte `2026-11-09-compensacion-y-limites.md`.
 - [x] 04-nov · **Código de un solo uso de depósitos y retiros** (AUD-218, apoyo de AUD-144; rama `feat/ms06/fondos/otp-deposito-retiro`, sin commit). Puerto `SegundoFactor` con el cliente de ms01 (`Ms01SegundoFactor`), `POST /fondos/otp`, usuario desde las cabeceras de inf01 y errores en problem+json. Apunte `docs/apuntes/2026-11-04-otp-deposito-retiro.md`.
 - [x] 04-nov · Primer contacto (§9 de `repositorios/CLAUDE.md`): Checkstyle + PMD + JaCoCo (80 %) en `mvn verify`, `Makefile`, `.github/workflows/calidad.yml`, `docs/` (backlog, apuntes, `pr/` ignorada), Postman y OpenAPI con springdoc.
 

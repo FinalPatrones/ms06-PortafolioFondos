@@ -34,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>{@code OrdenEjecucionParcial} / {@code OrdenEjecutada}: liquida exactamente la porción
  *       ejecutada (valor, comisión, posición). La última libera el sobrante de la reserva.</li>
  *   <li>{@code OrdenRechazada} / {@code OrdenCancelada}: libera lo que quede reservado.</li>
+ *   <li>{@code TransferenciaRechazada} (ms05): Alpaca rechazó la transferencia de un depósito o
+ *       retiro; se registra el movimiento inverso ({@code REVERSO:<movimientoId>}) para que el
+ *       saldo interno vuelva a cuadrar con el broker.</li>
  * </ul>
  */
 @Service
@@ -43,6 +46,7 @@ public class LiquidacionServicio {
     public static final String ORDEN_EJECUCION_PARCIAL = "OrdenEjecucionParcial";
     public static final String ORDEN_RECHAZADA = "OrdenRechazada";
     public static final String ORDEN_CANCELADA = "OrdenCancelada";
+    public static final String TRANSFERENCIA_RECHAZADA = "TransferenciaRechazada";
 
     private static final Logger LOG = LoggerFactory.getLogger(LiquidacionServicio.class);
     private static final String USUARIO_ID = "usuarioId";
@@ -80,6 +84,7 @@ public class LiquidacionServicio {
             case ORDEN_EJECUTADA -> liquidar(evento, true, ahora);
             case ORDEN_EJECUCION_PARCIAL -> liquidar(evento, false, ahora);
             case ORDEN_RECHAZADA, ORDEN_CANCELADA -> compensar(evento, ahora);
+            case TRANSFERENCIA_RECHAZADA -> revertirFondos(evento, ahora);
             default -> Resultado.IGNORADO;
         };
     }
@@ -92,6 +97,41 @@ public class LiquidacionServicio {
             return Resultado.IGNORADO;
         }
         reservas.cerrar(reserva, ahora);
+        return Resultado.APLICADO;
+    }
+
+    /**
+     * Compensación de la saga de fondos. El saldo puede quedar negativo si el usuario ya usó
+     * el dinero: se registra igual (el dinero nunca llegó al broker) y queda en el log.
+     */
+    private Resultado revertirFondos(EventoRecibido e, Instant ahora) {
+        UUID movimientoId = e.uuid("movimientoId");
+        UUID usuarioId = e.uuid(USUARIO_ID);
+        String referencia = "REVERSO:" + movimientoId;
+        if (libro.existeReferencia(referencia)) {
+            LOG.info("El movimiento {} ya estaba revertido", movimientoId);
+            return Resultado.IGNORADO;
+        }
+        Movimiento original = libro.movimiento(usuarioId, movimientoId).orElseThrow(() ->
+            new EventoInvalidoException("el movimiento " + movimientoId + " no existe para el usuario " + usuarioId));
+        TipoMovimiento tipo = switch (original.tipo()) {
+            case DEPOSITO -> TipoMovimiento.REVERSO_DEPOSITO;
+            case RETIRO -> TipoMovimiento.REVERSO_RETIRO;
+            default -> throw new EventoInvalidoException(
+                "el movimiento " + movimientoId + " no es un depósito ni un retiro");
+        };
+        BigDecimal delta = original.monto().negate();
+        CuentaSaldo despues = libro.cuentaParaActualizar(usuarioId, ahora).mover(delta, BigDecimal.ZERO, ahora);
+        if (despues.disponible().signum() < 0) {
+            LOG.warn("El reverso de {} deja al usuario {} con saldo disponible de USD {}", movimientoId, usuarioId,
+                despues.disponible());
+        }
+        libro.guardar(despues);
+        Movimiento reverso = new Movimiento(UUID.randomUUID(), usuarioId, tipo, null, null, delta, null, null, null,
+            referencia, ahora);
+        libro.insertar(reverso);
+        reservas.saldoActualizado(despues, tipo.name(), delta, null, reverso.id(), ahora);
+        LOG.warn("{} de USD {} revertido: {}", original.tipo(), original.monto().abs(), e.textoOpcional("motivo"));
         return Resultado.APLICADO;
     }
 

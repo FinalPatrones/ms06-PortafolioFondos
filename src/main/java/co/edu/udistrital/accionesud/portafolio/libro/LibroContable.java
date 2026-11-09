@@ -144,6 +144,23 @@ public class LibroContable {
             .param("ref", m.referencia()).param(AHORA, fecha(m.ocurridoEn())).update();
     }
 
+    /**
+     * Movimientos de un tipo en [desde, hasta) y su monto absoluto total, para los límites del
+     * custodio. Se lee del primario (db01): lo recién escrito tiene que contar.
+     */
+    public FondosDelDia fondosEnVentana(UUID usuarioId, TipoMovimiento tipo, Instant desde, Instant hasta) {
+        return jdbc.sql("""
+            SELECT COUNT(*) AS n, COALESCE(SUM(ABS(monto)), 0) AS total FROM movimiento
+            WHERE usuario_id = :usuario AND tipo = :tipo AND ocurrido_en >= :desde AND ocurrido_en < :hasta""")
+            .param(USUARIO, usuarioId).param("tipo", tipo.name()).param("desde", fecha(desde))
+            .param("hasta", fecha(hasta))
+            .query((rs, n) -> new FondosDelDia(rs.getInt("n"), rs.getBigDecimal("total"))).single();
+    }
+
+    /** Cuántos movimientos y por cuánto (valor absoluto). */
+    public record FondosDelDia(int cantidad, BigDecimal total) {
+    }
+
     public Optional<Movimiento> movimiento(UUID usuarioId, UUID id) {
         return jdbc.sql("SELECT * FROM movimiento WHERE id = :id AND usuario_id = :usuario")
             .param("id", id).param(USUARIO, usuarioId).query((rs, n) -> movimientoDe(rs)).optional();
