@@ -49,6 +49,10 @@ El usuario llega en `X-Usuario-Id`, `X-Usuario-Roles` y `X-Usuario-Estado`, que 
 
 Si ms05 falla después de validar el código, el usuario pide uno nuevo.
 
+### Límites del custodio (9-nov)
+
+Antes de enviar el código (`POST /fondos/otp`) y al confirmar, ms06 rechaza con 409 lo que Alpaca no aceptaría: `LIMITE_DIARIO` (más de USD 50.000 por día hábil y sentido) y `LIMITE_OPERACIONES` (más de una operación por día hábil y sentido). El día hábil se cuenta en `America/New_York`; sábado y domingo cuentan como el lunes. Variables: `MS06_FONDOS_LIMITE_DIARIO`, `MS06_FONDOS_OPERACIONES_POR_DIA` (0 = sin límite) y `MS06_FONDOS_ZONA`.
+
 ## Llamadas síncronas a otros servicios
 
 | Destino | Interfaz | Motivo |
@@ -121,6 +125,7 @@ ms13 los reenvía al navegador como el mensaje `saldo`. La valorización a preci
 | `OrdenEjecutada` / `OrdenEjecucionParcial` | ms05 | Liquida: posición, movimiento y comisión. |
 | `OrdenRechazada` | ms05 | Libera la reserva (compensación). |
 | `OrdenCancelada` | ms04 | Libera la reserva. |
+| `TransferenciaRechazada` (E33) | ms05 | Compensación de fondos: movimiento `REVERSO_DEPOSITO` o `REVERSO_RETIRO` (referencia `REVERSO:<movimientoId>`, una sola vez) y `SaldoActualizado`. El saldo puede quedar negativo si ya se usó el dinero. |
 
 ## Datos leídos de otros servicios
 

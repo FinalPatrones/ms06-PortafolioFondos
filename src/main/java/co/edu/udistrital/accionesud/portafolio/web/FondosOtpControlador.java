@@ -4,6 +4,7 @@ import co.edu.udistrital.accionesud.portafolio.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.portafolio.otp.DesafioOtp;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
+import co.edu.udistrital.accionesud.portafolio.servicio.FondosServicio;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -27,9 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class FondosOtpControlador {
 
     private final SegundoFactor segundoFactor;
+    private final FondosServicio fondos;
 
-    public FondosOtpControlador(SegundoFactor segundoFactor) {
+    public FondosOtpControlador(SegundoFactor segundoFactor, FondosServicio fondos) {
         this.segundoFactor = segundoFactor;
+        this.fondos = fondos;
     }
 
     @Operation(summary = "Envía el código de verificación de un depósito o retiro",
@@ -40,6 +43,8 @@ public class FondosOtpControlador {
     @ApiResponse(responseCode = "400", description = "Operación o monto inválido (`errores` por campo)")
     @ApiResponse(responseCode = "401", description = "Sin token (inf01)")
     @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO (restringido o inactivo)")
+    @ApiResponse(responseCode = "409", description = "Supera el límite del custodio: `LIMITE_DIARIO` (USD 50.000 por "
+        + "día hábil) o `LIMITE_OPERACIONES` (una operación por día hábil y sentido); no se envía el código")
     @ApiResponse(responseCode = "429", description = "Antes de 60 s (Retry-After) o demasiados envíos")
     @ApiResponse(responseCode = "503", description = "ms01 o ms08 no pudieron enviar el código")
     @PostMapping("/otp")
@@ -47,6 +52,7 @@ public class FondosOtpControlador {
     public DesafioOtp solicitarCodigo(@Parameter(hidden = true) UsuarioAutenticado usuario,
             @Valid @RequestBody SolicitudOtpFondosDto solicitud) {
         exigirQuePuedaMoverFondos(usuario);
+        fondos.validarLimites(usuario.id(), solicitud.operacion(), solicitud.monto());
         return segundoFactor.solicitar(usuario.id(), solicitud.operacion(), solicitud.monto());
     }
 

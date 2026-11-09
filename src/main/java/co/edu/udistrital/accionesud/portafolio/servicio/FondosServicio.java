@@ -10,11 +10,13 @@ import co.edu.udistrital.accionesud.portafolio.dominio.PygRealizada;
 import co.edu.udistrital.accionesud.portafolio.eventos.Eventos;
 import co.edu.udistrital.accionesud.portafolio.libro.LecturasDb02;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
+import co.edu.udistrital.accionesud.portafolio.libro.LibroContable.FondosDelDia;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,9 +43,11 @@ public class FondosServicio {
     private final Eventos eventos;
     private final TransactionTemplate transaccion;
     private final Clock reloj;
+    private final LimitesFondos limites;
 
     public FondosServicio(LibroContable libro, LecturasDb02 lecturas, SegundoFactor segundoFactor,
-            ReservasServicio reservas, Eventos eventos, TransactionTemplate transaccion, Clock reloj) {
+            ReservasServicio reservas, Eventos eventos, TransactionTemplate transaccion, Clock reloj,
+            LimitesFondos limites) {
         this.libro = libro;
         this.lecturas = lecturas;
         this.segundoFactor = segundoFactor;
@@ -51,6 +55,7 @@ public class FondosServicio {
         this.eventos = eventos;
         this.transaccion = transaccion;
         this.reloj = reloj;
+        this.limites = limites;
     }
 
     public CuentaSaldo saldo(UUID usuarioId) {
@@ -92,6 +97,7 @@ public class FondosServicio {
                 return hecho.get();
             }
         }
+        validarLimites(usuarioId, operacion, valor);
         if (operacion == OperacionFondos.RETIRO) {
             exigirSaldo(saldo(usuarioId), valor);
         }
@@ -123,6 +129,32 @@ public class FondosServicio {
             datos, ahora);
         reservas.saldoActualizado(despues, m.tipo().name(), conSigno, null, m.id(), ahora);
         return m;
+    }
+
+    /**
+     * Límites del custodio (Alpaca): si ms06 acreditara algo que Alpaca va a rechazar, el saldo
+     * interno quedaría sin dinero en el broker. Se valida al pedir el código (para no enviarlo en
+     * vano) y otra vez al confirmar.
+     */
+    public void validarLimites(UUID usuarioId, OperacionFondos operacion, BigDecimal monto) {
+        BigDecimal valor = Montos.dinero(monto);
+        LimitesFondos.Ventana dia = limites.ventana(reloj.instant());
+        TipoMovimiento tipo = operacion == OperacionFondos.DEPOSITO ? TipoMovimiento.DEPOSITO : TipoMovimiento.RETIRO;
+        String que = operacion == OperacionFondos.DEPOSITO ? "depósito" : "retiro";
+        String fecha = dia.habil().format(DateTimeFormatter.ISO_LOCAL_DATE);
+        FondosDelDia hechos = libro.fondosEnVentana(usuarioId, tipo, dia.desde(), dia.hasta());
+        if (limites.operacionesPorDia() > 0 && hechos.cantidad() >= limites.operacionesPorDia()) {
+            throw new OperacionRechazadaException(OperacionRechazadaException.LIMITE_OPERACIONES,
+                "El custodio acepta " + limites.operacionesPorDia() + " " + que + " por día hábil y ya hizo "
+                    + hechos.cantidad() + " el " + fecha + ". Podrá hacer otro el siguiente día hábil.");
+        }
+        BigDecimal tope = limites.limiteDiario();
+        if (tope.signum() > 0 && hechos.total().add(valor).compareTo(tope) > 0) {
+            BigDecimal restante = tope.subtract(hechos.total()).max(BigDecimal.ZERO);
+            throw new OperacionRechazadaException(OperacionRechazadaException.LIMITE_DIARIO,
+                "El custodio acepta hasta USD " + tope.toPlainString() + " de " + que + " por día hábil; hoy ("
+                    + fecha + ") le quedan USD " + Montos.dinero(restante).toPlainString() + ".");
+        }
     }
 
     private static void exigirSaldo(CuentaSaldo cuenta, BigDecimal valor) {

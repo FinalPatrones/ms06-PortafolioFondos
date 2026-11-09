@@ -18,6 +18,7 @@ import co.edu.udistrital.accionesud.portafolio.otp.IdentidadNoDisponibleExceptio
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
+import co.edu.udistrital.accionesud.portafolio.servicio.FondosServicio;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.UUID;
@@ -40,6 +41,9 @@ class FondosOtpControladorTest {
 
     @Autowired
     private MockMvc mvc;
+
+    @MockitoBean
+    private FondosServicio fondos;
 
     @MockitoBean
     private SegundoFactor segundoFactor;

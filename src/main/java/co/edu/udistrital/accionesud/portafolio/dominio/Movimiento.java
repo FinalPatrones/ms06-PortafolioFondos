@@ -13,6 +13,10 @@ public record Movimiento(UUID id, UUID usuarioId, TipoMovimiento tipo, UUID orde
         DEPOSITO,
         RETIRO,
         COMPRA,
-        VENTA
+        VENTA,
+        /** Compensación: el broker rechazó la transferencia de un depósito y se descuenta. */
+        REVERSO_DEPOSITO,
+        /** Compensación: el broker rechazó la transferencia de un retiro y se devuelve. */
+        REVERSO_RETIRO
     }
 }
