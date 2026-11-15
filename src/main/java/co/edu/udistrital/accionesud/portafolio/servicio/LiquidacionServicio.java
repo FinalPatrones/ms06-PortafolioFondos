@@ -12,6 +12,7 @@ import co.edu.udistrital.accionesud.portafolio.dominio.Reserva;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoInvalidoException;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoRecibido;
 import co.edu.udistrital.accionesud.portafolio.eventos.Eventos;
+import co.edu.udistrital.accionesud.portafolio.fondo.FondoAccionesUd;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -56,14 +57,16 @@ public class LiquidacionServicio {
     private final ReservasServicio reservas;
     private final ComisionesServicio comisiones;
     private final Eventos eventos;
+    private final FondoAccionesUd fondo;
     private final Clock reloj;
 
     public LiquidacionServicio(LibroContable libro, ReservasServicio reservas, ComisionesServicio comisiones,
-            Eventos eventos, Clock reloj) {
+            Eventos eventos, FondoAccionesUd fondo, Clock reloj) {
         this.libro = libro;
         this.reservas = reservas;
         this.comisiones = comisiones;
         this.eventos = eventos;
+        this.fondo = fondo;
         this.reloj = reloj;
     }
 
@@ -178,6 +181,7 @@ public class LiquidacionServicio {
 
         Movimiento movimiento = movimiento(TipoMovimiento.COMPRA, x, reserva, costo.negate(), referencia, ahora);
         libro.insertarComision(movimiento.id(), comision);
+        fondo.acreditar(movimiento, comision, ahora);
         publicarLiquidacion(x, movimiento, despues, posicion, comision, null, ahora);
         return reserva.consumir(cubre);
     }
@@ -200,6 +204,7 @@ public class LiquidacionServicio {
         PygRealizada pyg = new PygRealizada(costoBase, ingreso, ingreso.subtract(costoBase));
         Movimiento movimiento = movimiento(TipoMovimiento.VENTA, x, reserva, ingreso, referencia, ahora);
         libro.insertarComision(movimiento.id(), comision);
+        fondo.acreditar(movimiento, comision, ahora);
         libro.insertarPyg(movimiento.id(), pyg);
         publicarLiquidacion(x, movimiento, despues, posicion, comision, pyg, ahora);
         return reserva.consumir(vendida);
