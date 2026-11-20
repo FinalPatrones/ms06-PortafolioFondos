@@ -27,6 +27,7 @@
 | GET | `/admin/comisiones/fondo?desde=&hasta=` · `/fondo/movimientos?desde=&hasta=&comisionista=&pagina=&tamano=` · `/fondo/movimientos.csv` | JWT · administrador o junta directiva | **15-nov:** fondo de Acciones UD: saldo, totales del periodo, entradas por mes, `consistente` y libro append-only con saldo encadenado y origen de cada comisión. |
 | POST | `/interno/fondos/validar` | Interno (ms04) | Valida fondos (compra) o acciones (venta). |
 | POST | `/interno/comisiones/calcular` | Interno (ms04) | Calcula la comisión de una orden. |
+| GET | `/interno/comisiones/ordenes?ids=` | Red backend (ms12) | **19-nov.** Comisión cobrada por orden (suma de sus ejecuciones): `[{ ordenId, base, porcentaje, total, parteAccionesUd, parteComisionista }]`; las órdenes sin ejecutar no aparecen. Hasta 200 ids. |
 | POST | `/interno/reservas` | Interno (ms04) | Crea la reserva de fondos o acciones (idempotente por `ordenId`). |
 | DELETE | `/interno/reservas/{reservaId}` | Interno (ms04) | Libera lo que quede de la reserva. |
 

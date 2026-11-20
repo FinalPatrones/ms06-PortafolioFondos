@@ -252,6 +252,15 @@ class LibroIntegracionTest extends PruebaConPostgres {
         assertThat(posicion.costoPromedio()).isEqualByComparingTo("228.4640");
         assertThat(eventosPublicados()).contains("PortafolioActualizado", "ComisionLiquidada");
 
+        // Comisión real de la orden para ms12: suma de las dos ejecuciones; las no ejecutadas no salen.
+        mvc.perform(get("/interno/comisiones/ordenes").param("ids", orden + "," + UUID.randomUUID()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].ordenId").value(orden.toString()))
+            .andExpect(jsonPath("$[0].base").value(2284.64))
+            .andExpect(jsonPath("$[0].total").value(45.69))
+            .andExpect(jsonPath("$[0].parteComisionista").value(0));
+
         mvc.perform(comoInversionista(get("/fondos/movimientos")).param("tipo", "COMPRA"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(2))
