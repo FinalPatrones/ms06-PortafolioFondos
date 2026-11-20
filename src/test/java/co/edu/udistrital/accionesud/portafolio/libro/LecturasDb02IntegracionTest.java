@@ -81,13 +81,25 @@ class LecturasDb02IntegracionTest extends PruebaConPostgres {
         Movimiento retiro = movimiento(TipoMovimiento.RETIRO, "-200.00", AHORA.minusSeconds(200));
         Movimiento ultimo = movimiento(TipoMovimiento.DEPOSITO, "50.00", AHORA.minusSeconds(100));
 
-        assertThat(lecturas.movimientos(usuario, null, null, null, 10, 0)).extracting(Movimiento::id)
+        assertThat(lecturas.movimientos(usuario, null, null, null, null, 10, 0)).extracting(Movimiento::id)
             .first().isEqualTo(ultimo.id());
-        assertThat(lecturas.movimientos(usuario, TipoMovimiento.RETIRO, null, null, 10, 0))
+        assertThat(lecturas.movimientos(usuario, TipoMovimiento.RETIRO, null, null, null, 10, 0))
             .extracting(Movimiento::id).containsExactly(retiro.id());
-        assertThat(lecturas.movimientos(usuario, null, AHORA.minusSeconds(250), AHORA.minusSeconds(150), 10, 0))
+        assertThat(lecturas.movimientos(usuario, null, null, AHORA.minusSeconds(250), AHORA.minusSeconds(150), 10, 0))
             .extracting(Movimiento::id).containsExactly(retiro.id());
-        assertThat(lecturas.movimientos(usuario, null, null, null, 2, 2)).hasSize(1);
+        assertThat(lecturas.movimientos(usuario, null, null, null, null, 2, 2)).hasSize(1);
+    }
+
+    @Test
+    void movimientosDeUnTicker() {
+        Movimiento compra = new Movimiento(UUID.randomUUID(), usuario, TipoMovimiento.COMPRA, null, null,
+            new BigDecimal("-750.00"), "AAPL", new BigDecimal("3"), new BigDecimal("250"), null, AHORA);
+        libro.insertar(compra);
+        libro.insertar(new Movimiento(UUID.randomUUID(), usuario, TipoMovimiento.COMPRA, null, null,
+            new BigDecimal("-90.00"), "KO", BigDecimal.ONE, new BigDecimal("90"), null, AHORA));
+
+        assertThat(lecturas.movimientos(usuario, TipoMovimiento.COMPRA, "AAPL", null, null, 10, 0))
+            .extracting(Movimiento::id).containsExactly(compra.id());
     }
 
     @Test

@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -62,10 +63,11 @@ public class FondosServicio {
         return libro.cuenta(usuarioId).orElseGet(() -> CuentaSaldo.vacia(usuarioId, reloj.instant()));
     }
 
-    public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, Instant desde, Instant hasta,
-            int pagina, int tamano) {
+    public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, String ticker, Instant desde,
+            Instant hasta, int pagina, int tamano) {
         int limite = Math.max(1, Math.min(tamano, TAMANO_MAXIMO));
-        return lecturas.movimientos(usuarioId, tipo, desde, hasta, limite, Math.max(0, pagina) * limite);
+        String simbolo = ticker == null || ticker.isBlank() ? null : ticker.trim().toUpperCase(Locale.ROOT);
+        return lecturas.movimientos(usuarioId, tipo, simbolo, desde, hasta, limite, Math.max(0, pagina) * limite);
     }
 
     public Detalle detalle(UUID usuarioId, UUID movimientoId) {

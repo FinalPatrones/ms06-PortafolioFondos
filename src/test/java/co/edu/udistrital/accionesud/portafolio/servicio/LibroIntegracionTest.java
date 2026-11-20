@@ -256,6 +256,14 @@ class LibroIntegracionTest extends PruebaConPostgres {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.length()").value(2))
             .andExpect(jsonPath("$[0].monto").value(-1398.42));
+        // Desglose de la posición en el portafolio: solo las compras de ese ticker (sin importar mayúsculas).
+        mvc.perform(comoInversionista(get("/fondos/movimientos")).param("tipo", "COMPRA").param("ticker", "aapl"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].ticker").value("AAPL"));
+        mvc.perform(comoInversionista(get("/fondos/movimientos")).param("ticker", "KO"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
