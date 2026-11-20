@@ -93,18 +93,23 @@ public class LecturasDb02 implements DisposableBean {
             .optional();
     }
 
-    /** Movimientos del usuario, del más reciente al más viejo. Los filtros nulos no se aplican. */
-    public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, Instant desde, Instant hasta,
-            int limite, int salto) {
+    /**
+     * Movimientos del usuario, del más reciente al más viejo. Los filtros nulos no se aplican;
+     * {@code ticker} sirve para el desglose de compras de una posición en el portafolio.
+     */
+    public List<Movimiento> movimientos(UUID usuarioId, TipoMovimiento tipo, String ticker, Instant desde,
+            Instant hasta, int limite, int salto) {
         return jdbc.sql("""
             SELECT * FROM movimiento
             WHERE usuario_id = :usuario
               AND (CAST(:tipo AS VARCHAR) IS NULL OR tipo = :tipo)
+              AND (CAST(:ticker AS VARCHAR) IS NULL OR ticker = :ticker)
               AND (CAST(:desde AS TIMESTAMPTZ) IS NULL OR ocurrido_en >= :desde)
               AND (CAST(:hasta AS TIMESTAMPTZ) IS NULL OR ocurrido_en < :hasta)
             ORDER BY ocurrido_en DESC, id
             LIMIT :limite OFFSET :salto""")
             .param(USUARIO, usuarioId).param("tipo", tipo == null ? null : tipo.name())
+            .param("ticker", ticker)
             .param("desde", desde == null ? null : fecha(desde)).param("hasta", hasta == null ? null : fecha(hasta))
             .param("limite", limite).param("salto", salto).query((rs, n) -> LibroContable.movimientoDe(rs)).list();
     }

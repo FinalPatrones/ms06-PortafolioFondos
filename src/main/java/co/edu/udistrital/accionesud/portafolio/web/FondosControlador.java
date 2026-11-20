@@ -56,14 +56,16 @@ public class FondosControlador {
     }
 
     @Operation(summary = "Libro de movimientos, del más reciente al más viejo",
-        description = "Filtros opcionales por tipo y rango de fechas [desde, hasta). Página desde 0, máximo 100.")
+        description = "Filtros opcionales por tipo, ticker (desglose de compras de una posición) y rango de fechas "
+            + "[desde, hasta). Página desde 0, máximo 100.")
     @ApiResponse(responseCode = "200", description = "Movimientos")
     @GetMapping("/movimientos")
     public List<MovimientoDto> movimientos(@Parameter(hidden = true) UsuarioAutenticado usuario,
-            @RequestParam(required = false) TipoMovimiento tipo, @RequestParam(required = false) Instant desde,
+            @RequestParam(required = false) TipoMovimiento tipo, @RequestParam(required = false) String ticker,
+            @RequestParam(required = false) Instant desde,
             @RequestParam(required = false) Instant hasta, @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamano) {
-        return fondos.movimientos(usuario.id(), tipo, desde, hasta, pagina, tamano).stream()
+        return fondos.movimientos(usuario.id(), tipo, ticker, desde, hasta, pagina, tamano).stream()
             .map(MovimientoDto::de).toList();
     }
 

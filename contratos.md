@@ -17,7 +17,7 @@
 | POST | `/fondos/otp` | JWT · inversionista ACTIVO | Pide a ms01 el código de un depósito o un retiro por un monto. **Implementado.** |
 | POST | `/fondos/depositos` | JWT · inversionista ACTIVO | Depósito con código e `Idempotency-Key` (AUD-144). |
 | POST | `/fondos/retiros` | JWT · inversionista ACTIVO | Retiro con código e `Idempotency-Key`; no supera el disponible (AUD-144). |
-| GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros. |
+| GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros `tipo`, `ticker` (19-nov, desglose de compras de una posición), `desde`, `hasta`, `pagina` y `tamano`. |
 | GET | `/fondos/movimientos/{id}` | JWT | Desglose: valor, comisión de Acciones UD y comisión del comisionista. |
 | POST | `/fondos/otp` | JWT · inversionista ACTIVO | Envía el código de un solo uso (ms01) atado a operación y monto. |
 | POST | `/fondos/depositos`, `/fondos/retiros` | JWT · inversionista ACTIVO | `{monto, codigo}`; cabecera `Idempotency-Key` opcional. |
