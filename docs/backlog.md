@@ -7,6 +7,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 ## Hecho
 
 - [x] 19-nov · Filtro `ticker` en `GET /fondos/movimientos` para el desglose de compras del portafolio. Rama `feat/ms06/fondos/filtro-ticker-movimientos`.
+- [x] 19-nov · `GET /interno/comisiones/ordenes` con la comisión real por orden y su reparto, para ms12. Rama `feat/ms06/comisiones/consulta-por-orden`.
 
 - [x] 15-nov · **Fondo de Acciones UD:** cuenta de la plataforma (`fondo_cuenta`) y libro append-only (`fondo_movimiento`, V3) con la parte de Acciones UD de cada comisión, saldo encadenado, secuencia sin huecos, origen (orden, usuario, comisionista) y carga de lo cobrado antes. `GET /admin/comisiones/fondo`, `/movimientos` y `/movimientos.csv` para ADMINISTRADOR y JUNTA_DIRECTIVA, con verificación de consistencia. Rama `feat/ms06/fondo/fondo-acciones-ud`. Apunte `2026-11-15-fondo-acciones-ud.md`.
 - [x] 09-nov · Compensación de fondos (`TransferenciaRechazada` → `REVERSO_DEPOSITO`/`REVERSO_RETIRO`) y límites del custodio (USD 50.000 y una operación por día hábil y sentido) al pedir el código y al confirmar. Rama `fix/ms06/fondos/compensacion-y-limites`. Apunte `2026-11-09-compensacion-y-limites.md`.

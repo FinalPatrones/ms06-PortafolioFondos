@@ -4,10 +4,11 @@ import co.edu.udistrital.accionesud.portafolio.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.portafolio.dominio.ComisionCobrada;
 import co.edu.udistrital.accionesud.portafolio.dominio.Lado;
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
+import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.servicio.ComisionesServicio;
-import co.edu.udistrital.accionesud.portafolio.servicio.ReservasServicio;
 import co.edu.udistrital.accionesud.portafolio.servicio.ReservasServicio.SolicitudReserva;
 import co.edu.udistrital.accionesud.portafolio.servicio.ReservasServicio.Validacion;
+import co.edu.udistrital.accionesud.portafolio.servicio.ReservasServicio;
 import co.edu.udistrital.accionesud.portafolio.web.Respuestas.ReservaDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -18,13 +19,16 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,6 +52,16 @@ public class InternoControlador {
     @PostMapping("/comisiones/calcular")
     public ComisionCobrada calcular(@Valid @RequestBody CalculoDto cuerpo) {
         return comisiones.calcular(cuerpo.mercadoCodigo(), cuerpo.base(), cuerpo.comisionistaId());
+    }
+
+    @Operation(summary = "Comisión cobrada por orden (ms12, escenario 6)",
+        description = "Suma de las comisiones de las ejecuciones de cada orden: valor operado (base), porcentaje, "
+            + "total y reparto entre Acciones UD y el comisionista. Las órdenes sin ejecutar no aparecen. "
+            + "Hasta 200 ids separados por comas.")
+    @ApiResponse(responseCode = "200", description = "Comisiones por orden")
+    @GetMapping("/comisiones/ordenes")
+    public List<LibroContable.ComisionOrden> comisionesDeOrdenes(@RequestParam("ids") List<UUID> ids) {
+        return comisiones.deOrdenes(ids);
     }
 
     @Operation(summary = "Valida fondos (compra) o acciones (venta) sin reservar")
