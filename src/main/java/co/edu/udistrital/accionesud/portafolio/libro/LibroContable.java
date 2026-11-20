@@ -186,6 +186,32 @@ public class LibroContable {
             .optional();
     }
 
+    /**
+     * Comisión cobrada por cada orden (suma de sus ejecuciones parciales), para mostrarle al
+     * comisionista y al cliente el reparto real de las órdenes firmadas (escenario 6).
+     */
+    public List<ComisionOrden> comisionesDeOrdenes(Collection<UUID> ordenes) {
+        if (ordenes.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+            SELECT m.orden_id, SUM(c.base) AS base, MAX(c.porcentaje) AS porcentaje, SUM(c.total) AS total,
+                   SUM(c.parte_acciones_ud) AS parte_acciones_ud, SUM(c.parte_comisionista) AS parte_comisionista
+            FROM comision c JOIN movimiento m ON m.id = c.movimiento_id
+            WHERE m.orden_id IN (:ordenes)
+            GROUP BY m.orden_id""")
+            .param("ordenes", ordenes)
+            .query((rs, n) -> new ComisionOrden(rs.getObject("orden_id", UUID.class), rs.getBigDecimal("base"),
+                rs.getBigDecimal("porcentaje"), rs.getBigDecimal("total"), rs.getBigDecimal("parte_acciones_ud"),
+                rs.getBigDecimal("parte_comisionista")))
+            .list();
+    }
+
+    /** Comisión total de una orden: valor operado, porcentaje y reparto. */
+    public record ComisionOrden(UUID ordenId, BigDecimal base, BigDecimal porcentaje, BigDecimal total,
+            BigDecimal parteAccionesUd, BigDecimal parteComisionista) {
+    }
+
     public void insertarPyg(UUID movimientoId, PygRealizada p) {
         jdbc.sql("INSERT INTO pyg_realizada (movimiento_id, costo_base, ingreso, resultado) "
                 + "VALUES (:mov, :costo, :ingreso, :resultado)")

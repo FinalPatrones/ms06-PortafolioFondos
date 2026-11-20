@@ -22,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ComisionesServicio {
 
+    /** Órdenes por consulta en {@link #deOrdenes}. */
+    static final int MAXIMO_ORDENES = 200;
+
     private final LibroContable libro;
     private final Clock reloj;
 
@@ -45,6 +48,12 @@ public class ComisionesServicio {
         }
         return new ComisionCobrada(baseDinero, porcentaje, total, parteAccionesUd, total.subtract(parteAccionesUd),
             comisionistaId);
+    }
+
+    /** Comisión real de las órdenes pedidas (las que aún no se ejecutan no aparecen). Máximo 200. */
+    @Transactional(readOnly = true)
+    public List<LibroContable.ComisionOrden> deOrdenes(List<UUID> ordenes) {
+        return libro.comisionesDeOrdenes(ordenes.stream().distinct().limit(MAXIMO_ORDENES).toList());
     }
 
     @Transactional(readOnly = true)
