@@ -1,5 +1,8 @@
 package co.edu.udistrital.accionesud.portafolio.servicio;
 
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.EstadoTransferencia;
+import co.edu.udistrital.accionesud.portafolio.custodio.CustodioNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.dominio.ComisionCobrada;
 import co.edu.udistrital.accionesud.portafolio.dominio.CuentaSaldo;
 import co.edu.udistrital.accionesud.portafolio.dominio.Montos;
@@ -13,12 +16,12 @@ import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable.FondosDelDia;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
-import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.CheckoutDeposito;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.EstadoDeposito;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -35,7 +38,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Saldo, libro de movimientos y depósitos/retiros con código de un solo uso (S4-02 ·
  * S4-10 · HU-33 · HU-34 · HU-35 · CU-22). El dinero se acredita en el libro y se publica
  * {@code FondosDepositados}/{@code FondosRetirados} para que ms05 refleje la transferencia
- * en la cuenta de Alpaca (sandbox).
+ * en la cuenta de Alpaca (sandbox). Los depósitos se pagan con tarjeta en Stripe (ms11) y los
+ * retiros salen por transferencia del custodio; solo se puede retirar lo que Alpaca ya liquidó.
  */
 @Service
 public class FondosServicio {
@@ -44,6 +48,13 @@ public class FondosServicio {
     public static final String PREFIJO_STRIPE = "STRIPE:";
 
     private static final int TAMANO_MAXIMO = 100;
+    /**
+     * Depósitos que se revisan contra el custodio: los de estos días. Uno más viejo ya se
+     * liquidó (Alpaca tarda de minutos a un par de días hábiles) o se rechazó y se revirtió.
+     */
+    static final Duration VENTANA_LIQUIDACION = Duration.ofDays(10);
+    /** ms05 acepta hasta 50 movimientos por consulta. */
+    private static final int MAX_DEPOSITOS = 50;
 
     private final LibroContable libro;
     private final LecturasDb02 lecturas;
@@ -55,10 +66,11 @@ public class FondosServicio {
     private final LimitesFondos limites;
     private final PasarelaPagos pagos;
     private final LiquidacionServicio liquidacion;
+    private final Custodio custodio;
 
     public FondosServicio(LibroContable libro, LecturasDb02 lecturas, SegundoFactor segundoFactor,
             ReservasServicio reservas, Eventos eventos, TransactionTemplate transaccion, Clock reloj,
-            LimitesFondos limites, PasarelaPagos pagos, LiquidacionServicio liquidacion) {
+            LimitesFondos limites, PasarelaPagos pagos, LiquidacionServicio liquidacion, Custodio custodio) {
         this.libro = libro;
         this.lecturas = lecturas;
         this.segundoFactor = segundoFactor;
@@ -69,6 +81,7 @@ public class FondosServicio {
         this.limites = limites;
         this.pagos = pagos;
         this.liquidacion = liquidacion;
+        this.custodio = custodio;
     }
 
     public CuentaSaldo saldo(UUID usuarioId) {
@@ -85,7 +98,7 @@ public class FondosServicio {
     public Detalle detalle(UUID usuarioId, UUID movimientoId) {
         Movimiento m = libro.movimiento(usuarioId, movimientoId).orElseThrow(() ->
             new OperacionRechazadaException(OperacionRechazadaException.NO_ENCONTRADO, "El movimiento no existe"));
-        return new Detalle(m, libro.comisionDe(m.id()), libro.pygDe(m.id()));
+        return new Detalle(m, libro.comisionDe(m.id()), libro.pygDe(m.id()), estadoTransferencia(m));
     }
 
     /**
@@ -114,13 +127,70 @@ public class FondosServicio {
         return new EstadoDepositoVista(estado, libro.existeReferencia(PREFIJO_STRIPE + depositoId));
     }
 
-    /** Lo que se puede devolver a la tarjeta; null si ms11 no responde (solo informativo). */
-    public BigDecimal reembolsableTarjeta(UUID usuarioId) {
-        try {
-            return pagos.reembolsable(usuarioId);
-        } catch (PagosNoDisponiblesException e) {
+    /**
+     * Cuánto se puede retirar ya: el saldo disponible menos lo depositado que Alpaca aún no
+     * liquida (Alpaca rechazaría la transferencia de salida de ese dinero). El saldo sí sirve
+     * para comprar de inmediato; solo el retiro espera.
+     *
+     * @throws CustodioNoDisponibleException si ms05 no responde
+     */
+    public Retirable retirable(UUID usuarioId) {
+        BigDecimal disponible = saldo(usuarioId).disponible();
+        List<Movimiento> depositos = libro.movimientosDesde(usuarioId, TipoMovimiento.DEPOSITO,
+            reloj.instant().minus(VENTANA_LIQUIDACION), MAX_DEPOSITOS);
+        BigDecimal enLiquidacion = BigDecimal.ZERO;
+        if (!depositos.isEmpty()) {
+            Map<UUID, EstadoTransferencia> estados = custodio.estados(depositos.stream().map(Movimiento::id).toList());
+            for (Movimiento d : depositos) {
+                EstadoTransferencia e = estados.get(d.id());
+                // Sin registro en ms05 (el evento va en camino): aún no está liquidado. Uno
+                // rechazado ya se revirtió (o se revertirá) en el saldo: no se cuenta.
+                if (e == null || !(e.liquidada() || e.rechazada())) {
+                    enLiquidacion = enLiquidacion.add(d.monto());
+                }
+            }
+        }
+        BigDecimal pendiente = Montos.dinero(enLiquidacion.min(disponible.max(BigDecimal.ZERO)));
+        return new Retirable(disponible, Montos.dinero(disponible.subtract(pendiente).max(BigDecimal.ZERO)),
+            pendiente);
+    }
+
+    /**
+     * Lo que se valida de un retiro antes de pedir el código y otra vez antes de comprobarlo:
+     * límites del custodio, saldo y que el dinero ya esté liquidado en Alpaca.
+     */
+    public void validarRetiro(UUID usuarioId, BigDecimal monto) {
+        BigDecimal valor = Montos.dinero(monto);
+        validarLimites(usuarioId, OperacionFondos.RETIRO, valor);
+        exigirSaldo(saldo(usuarioId), valor);
+        Retirable r = retirable(usuarioId);
+        if (valor.compareTo(r.retirable()) > 0) {
+            throw new OperacionRechazadaException(OperacionRechazadaException.FONDOS_EN_LIQUIDACION,
+                "Puede retirar hasta USD " + r.retirable().toPlainString() + " por ahora: USD "
+                    + r.enLiquidacion().toPlainString() + " de sus depósitos recientes aún se están confirmando "
+                    + "con el bróker. Inténtelo más tarde.");
+        }
+    }
+
+    /**
+     * Estado de la transferencia de un depósito o retiro en el custodio, para el detalle del
+     * movimiento. null si no aplica o ms05 no responde (es solo informativo).
+     */
+    private String estadoTransferencia(Movimiento m) {
+        if (m.tipo() != TipoMovimiento.DEPOSITO && m.tipo() != TipoMovimiento.RETIRO) {
             return null;
         }
+        try {
+            EstadoTransferencia e = custodio.estados(List.of(m.id())).get(m.id());
+            if (e != null) {
+                return e.estado();
+            }
+        } catch (CustodioNoDisponibleException ex) {
+            return null;
+        }
+        // Reciente y ms05 aún no lo registró: va en camino. Uno viejo es anterior a ms05.
+        return m.ocurridoEn().isAfter(reloj.instant().minus(VENTANA_LIQUIDACION)) ? EstadoTransferencia.PENDIENTE
+            : null;
     }
 
     /**
@@ -138,7 +208,7 @@ public class FondosServicio {
         validarLimites(usuarioId, OperacionFondos.DEPOSITO, valor);
         try {
             return new Acreditacion(transaccion.execute(estado ->
-                registrar(usuarioId, OperacionFondos.DEPOSITO, valor, referencia, UUID.randomUUID())), true);
+                registrar(usuarioId, OperacionFondos.DEPOSITO, valor, referencia)), true);
         } catch (DuplicateKeyException carrera) {
             return new Acreditacion(libro.movimientoPorReferencia(referencia).orElseThrow(() -> carrera), false);
         }
@@ -168,34 +238,27 @@ public class FondosServicio {
     }
 
     /**
-     * Retiro con código. Dentro de la transacción (con la cuenta bloqueada) se pide a ms11 que
-     * devuelva a la tarjeta lo que se pueda de los depósitos por Stripe; si Stripe lo rechaza,
-     * no se descuenta nada. El retiro completo sale del custodio ({@code FondosRetirados}): la
-     * parte que no volvió a la tarjeta llega por transferencia bancaria.
+     * Retiro con código. Sale completo por transferencia del custodio ({@code FondosRetirados}
+     * → ms05 → Alpaca → banco del usuario). Solo se acepta lo ya liquidado en Alpaca, para que
+     * Alpaca no lo rechace después.
      */
-    public RetiroHecho retirar(UUID usuarioId, BigDecimal monto, String codigo, String clave) {
+    public Movimiento retirar(UUID usuarioId, BigDecimal monto, String codigo, String clave) {
         BigDecimal valor = Montos.dinero(monto);
         String referencia = clave == null || clave.isBlank() ? null
             : OperacionFondos.RETIRO.name() + ":" + usuarioId + ":" + clave.trim();
         if (referencia != null) {
             Optional<Movimiento> hecho = libro.movimientoPorReferencia(referencia);
             if (hecho.isPresent()) {
-                return new RetiroHecho(hecho.get(), null);
+                return hecho.get();
             }
         }
-        validarLimites(usuarioId, OperacionFondos.RETIRO, valor);
-        exigirSaldo(saldo(usuarioId), valor);
+        validarRetiro(usuarioId, valor);
         segundoFactor.verificar(usuarioId, OperacionFondos.RETIRO, valor, codigo);
-        return transaccion.execute(estado -> {
-            UUID id = UUID.randomUUID();
-            exigirSaldo(libro.cuentaParaActualizar(usuarioId, reloj.instant()), valor);
-            BigDecimal aTarjeta = Montos.dinero(pagos.reembolsar(usuarioId, id, valor)).min(valor);
-            return new RetiroHecho(registrar(usuarioId, OperacionFondos.RETIRO, valor, referencia, id), aTarjeta);
-        });
+        return transaccion.execute(estado ->
+            registrar(usuarioId, OperacionFondos.RETIRO, valor, referencia));
     }
 
-    private Movimiento registrar(UUID usuarioId, OperacionFondos operacion, BigDecimal valor, String referencia,
-            UUID id) {
+    private Movimiento registrar(UUID usuarioId, OperacionFondos operacion, BigDecimal valor, String referencia) {
         Instant ahora = reloj.instant();
         CuentaSaldo cuenta = libro.cuentaParaActualizar(usuarioId, ahora);
         boolean deposito = operacion == OperacionFondos.DEPOSITO;
@@ -205,7 +268,7 @@ public class FondosServicio {
         BigDecimal conSigno = deposito ? valor : valor.negate();
         CuentaSaldo despues = cuenta.mover(conSigno, BigDecimal.ZERO, ahora);
         libro.guardar(despues);
-        Movimiento m = new Movimiento(id, usuarioId,
+        Movimiento m = new Movimiento(UUID.randomUUID(), usuarioId,
             deposito ? TipoMovimiento.DEPOSITO : TipoMovimiento.RETIRO, null, null, conSigno, null, null, null,
             referencia, ahora);
         libro.insertar(m);
@@ -262,11 +325,19 @@ public class FondosServicio {
     public record EstadoDepositoVista(EstadoDeposito deposito, boolean acreditado) {
     }
 
-    /** Retiro registrado y cuánto volvió a la tarjeta (null si es un reintento de uno ya hecho). */
-    public record RetiroHecho(Movimiento movimiento, BigDecimal aTarjeta) {
+    /**
+     * Lo que se puede retirar ya ({@code retirable}) y lo que espera a que Alpaca liquide los
+     * depósitos recientes ({@code enLiquidacion}).
+     */
+    public record Retirable(BigDecimal disponible, BigDecimal retirable, BigDecimal enLiquidacion) {
     }
 
-    /** Movimiento con su desglose de comisión y, en las ventas, la ganancia o pérdida. */
-    public record Detalle(Movimiento movimiento, Optional<ComisionCobrada> comision, Optional<PygRealizada> pyg) {
+    /**
+     * Movimiento con su desglose de comisión, en las ventas la ganancia o pérdida y, en
+     * depósitos y retiros, el estado de su transferencia en el custodio (PENDIENTE, ENVIADA,
+     * COMPLETADA o RECHAZADA; null si no aplica o no se sabe).
+     */
+    public record Detalle(Movimiento movimiento, Optional<ComisionCobrada> comision, Optional<PygRealizada> pyg,
+            String transferencia) {
     }
 }

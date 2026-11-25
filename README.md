@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_portafolio`) · db02 réplica · db04 redis-cache (lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Libro contable, saga y fondo de Acciones UD en producción. Depósitos con tarjeta por Stripe (ms11) y retiros con reembolso a la tarjeta (25-nov) |
+| Estado | Libro contable, saga y fondo de Acciones UD en producción. Depósitos con tarjeta por Stripe (ms11) y retiros por transferencia de lo ya liquidado en Alpaca (25-nov) |
 
 ## Qué hace
 
@@ -70,12 +70,12 @@ Es dinero: el saldo nunca puede quedar negativo, una orden no puede gastar el mi
 | Configuración externa | Porcentajes y división cambian sin desplegar. |
 | Alta cohesión | La comisión se calcula donde se liquida. |
 
-## Depósitos y retiros con Stripe (25-nov)
+## Depósitos con Stripe y retiros por transferencia (25-nov)
 
 - **Depósito:** `POST /fondos/depositos/checkout` valida al inversionista ACTIVO y los límites del custodio y pide a ms11 la sesión de Stripe Checkout. No hay código: Stripe verifica al titular de la tarjeta. Cuando Stripe confirma el pago, ms11 llama a `POST /interno/fondos/depositos` y ms06 acredita (referencia `STRIPE:<depositoId>`, idempotente) y publica `FondosDepositados` como antes, así que ms05 sigue haciendo la transferencia en Alpaca.
-- **Retiro:** sigue con el código. Dentro de la transacción, con la cuenta bloqueada, pide a ms11 devolver a la tarjeta hasta lo depositado por Stripe (`aTarjeta`); el resto (`porTransferencia`) sale por el custodio. Si Stripe rechaza el reembolso, no se descuenta nada.
+- **Retiro:** sigue con el código y sale completo por transferencia del custodio (`FondosRetirados` → ms05 → Alpaca → banco del usuario). Nada vuelve a la tarjeta.
+- **Solo lo liquidado se retira:** Alpaca rechaza la salida de dinero cuya transferencia de entrada aún no se liquida. Antes de enviar el código y otra vez al confirmar, ms06 pregunta a ms05 (`GET /interno/transferencias`) por los depósitos de los últimos 10 días: `retirable = disponible − enLiquidacion`. Si se pide más, 409 `FONDOS_EN_LIQUIDACION`; si ms05 no responde, 503 `CUSTODIO_NO_DISPONIBLE` y no se mueve nada. Ese dinero sí sirve para comprar de inmediato. `GET /fondos/retiros/disponible` lo muestra y el detalle de un depósito o retiro trae `transferencia` (PENDIENTE, ENVIADA, COMPLETADA o RECHAZADA).
 - **Reversos de Stripe:** contracargos, reembolsos hechos desde el Dashboard y reembolsos fallidos llegan por `POST /interno/fondos/reversos` y reutilizan `LiquidacionServicio.revertir`. Si el custodio rechaza la transferencia de un depósito por Stripe, además del reverso se pide a ms11 devolver el pago.
-- **Límite conocido:** si Alpaca rechaza el ACH de salida de un retiro que ya se devolvió a la tarjeta, el `REVERSO_RETIRO` devuelve el saldo aunque la tarjeta ya recibió el dinero. En el sandbox no ocurre porque los límites se validan antes.
 
 ## Pendientes
 
@@ -95,6 +95,8 @@ make integracion   # Postman: ms06 en :8106, ms01 en :8101 y ms08 simulado en :3
 |---|---|---|
 | `MS01_URL` | `http://ms01:8080` | Endpoints internos de ms01 (red backend). |
 | `MS01_TIMEOUT` | `5s` | Conexión y lectura hacia ms01. |
+| `MS05_URL` | `http://ms05:8000` | Estado de las transferencias en Alpaca (`/interno/transferencias`, red backend, sin token). |
+| `MS05_TIMEOUT` | `5s` | Conexión y lectura hacia ms05. |
 | `MS11_URL` | `http://ms11:3000` | Pagos con Stripe (`/interno/pagos`, red backend). |
 | `MS11_TIMEOUT` | `15s` | Conexión y lectura hacia ms11 (incluye la llamada a Stripe). |
 

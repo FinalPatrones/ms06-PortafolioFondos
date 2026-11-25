@@ -3,7 +3,6 @@ package co.edu.udistrital.accionesud.portafolio.pagos;
 import co.edu.udistrital.accionesud.portafolio.PropiedadesMs06;
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import java.math.BigDecimal;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -68,34 +67,6 @@ public class Ms11Pagos implements PasarelaPagos {
                     OperacionRechazadaException.NO_ENCONTRADO, "El depósito no existe");
                 noExiste.initCause(e);
                 throw noExiste;
-            }
-            throw new PagosNoDisponiblesException(MENSAJE_FALLA, e);
-        } catch (RestClientException e) {
-            throw new PagosNoDisponiblesException(MENSAJE_FALLA, e);
-        }
-    }
-
-    @Override
-    public BigDecimal reembolsable(UUID usuarioId) {
-        Map<?, ?> r = llamar(() -> cliente.get().uri("/interno/pagos/reembolsable?usuario_id={u}", usuarioId)
-            .retrieve().body(Map.class));
-        return numero(r, "reembolsable");
-    }
-
-    @Override
-    public BigDecimal reembolsar(UUID usuarioId, UUID movimientoId, BigDecimal monto) {
-        Map<String, String> cuerpo = new LinkedHashMap<>();
-        cuerpo.put(USUARIO_ID, usuarioId.toString());
-        cuerpo.put("movimiento_id", movimientoId.toString());
-        cuerpo.put(MONTO, monto.toPlainString());
-        try {
-            Map<?, ?> r = cliente.post().uri("/interno/pagos/reembolsos").contentType(MediaType.APPLICATION_JSON)
-                .body(cuerpo).retrieve().body(Map.class);
-            return numero(r, "reembolsado");
-        } catch (RestClientResponseException e) {
-            if (e.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
-                throw new ReembolsoRechazadoException(
-                    "No pudimos devolver el dinero a su tarjeta; no se descontó su saldo", e);
             }
             throw new PagosNoDisponiblesException(MENSAJE_FALLA, e);
         } catch (RestClientException e) {

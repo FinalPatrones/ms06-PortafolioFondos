@@ -15,6 +15,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import co.edu.udistrital.accionesud.portafolio.PruebaConPostgres;
 import co.edu.udistrital.accionesud.portafolio.cotizaciones.Precios;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
+import co.edu.udistrital.accionesud.portafolio.custodio.CustodioDoble;
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoRecibido;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
@@ -23,7 +25,6 @@ import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.CheckoutDeposito;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.EstadoDeposito;
-import co.edu.udistrital.accionesud.portafolio.pagos.ReembolsoRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.web.UsuarioAutenticado;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -32,7 +33,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -45,8 +45,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Depósitos con Stripe y retiros con reembolso a la tarjeta, sobre PostgreSQL real. ms11 es un
- * doble ({@link PasarelaPagos}); los endpoints internos se llaman como lo haría ms11.
+ * Depósitos con Stripe y sus reversos, sobre PostgreSQL real. ms11 es un doble
+ * ({@link PasarelaPagos}); los endpoints internos se llaman como lo haría ms11. Los retiros salen
+ * por el custodio (RetirosTransferenciaTest).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -78,12 +79,15 @@ class DepositosStripeTest extends PruebaConPostgres {
     @MockitoBean
     private Precios precios;
 
+    @MockitoBean
+    private Custodio custodio;
+
     private UUID usuario;
 
     @BeforeEach
     void usuarioNuevo() {
         usuario = UUID.randomUUID();
-        when(pagos.reembolsar(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        CustodioDoble.todoLiquidado(custodio);
     }
 
     private MockHttpServletRequestBuilder como(MockHttpServletRequestBuilder peticion, String estado) {
@@ -199,47 +203,6 @@ class DepositosStripeTest extends PruebaConPostgres {
         when(pagos.consultar(usuario, ajeno)).thenThrow(
             new OperacionRechazadaException(OperacionRechazadaException.NO_ENCONTRADO, "El depósito no existe"));
         mvc.perform(como(get("/fondos/depositos/" + ajeno), "ACTIVO")).andExpect(status().isNotFound());
-    }
-
-    // ------------------------------------------------------------------ retiro
-
-    @Test
-    void elRetiroDevuelveATarjetaLoQueSePuedeYElRestoPorTransferencia() throws Exception {
-        acreditar(UUID.randomUUID(), "100").andExpect(status().isCreated());
-        when(pagos.reembolsar(eq(usuario), any(), eq(new BigDecimal("50.00")))).thenReturn(new BigDecimal("30"));
-
-        String respuesta = retirar("50").andExpect(status().isCreated())
-            .andExpect(jsonPath("$.monto").value(-50.00))
-            .andExpect(jsonPath("$.aTarjeta").value(30))
-            .andExpect(jsonPath("$.porTransferencia").value(20))
-            .andReturn().getResponse().getContentAsString();
-        ArgumentCaptor<UUID> movimiento = ArgumentCaptor.forClass(UUID.class);
-        verify(pagos).reembolsar(eq(usuario), movimiento.capture(), any());
-        assertThat(json.readTree(respuesta).path("id").stringValue()).isEqualTo(movimiento.getValue().toString());
-        assertThat(disponible()).isEqualByComparingTo("50");
-    }
-
-    @Test
-    void siStripeRechazaElReembolsoNoSeDescuentaNada() throws Exception {
-        acreditar(UUID.randomUUID(), "100").andExpect(status().isCreated());
-        doThrow(new ReembolsoRechazadoException("rechazado")).when(pagos).reembolsar(any(), any(), any());
-        retirar("40").andExpect(status().isConflict()).andExpect(jsonPath("$.codigo").value("REEMBOLSO_RECHAZADO"));
-        assertThat(disponible()).isEqualByComparingTo("100");
-        assertThat(tipos()).containsExactly("DEPOSITO");
-
-        doThrow(new PagosNoDisponiblesException("caído", null)).when(pagos).reembolsar(any(), any(), any());
-        retirar("40").andExpect(status().isServiceUnavailable());
-        assertThat(disponible()).isEqualByComparingTo("100");
-    }
-
-    @Test
-    void elReembolsableEsInformativoYNoFallaSiLaPasarelaNoResponde() throws Exception {
-        when(pagos.reembolsable(usuario)).thenReturn(new BigDecimal("70"));
-        mvc.perform(como(get("/fondos/retiros/reembolsable"), "ACTIVO"))
-            .andExpect(jsonPath("$.reembolsableTarjeta").value(70));
-        when(pagos.reembolsable(usuario)).thenThrow(new PagosNoDisponiblesException("caído", null));
-        mvc.perform(como(get("/fondos/retiros/reembolsable"), "ACTIVO")).andExpect(status().isOk())
-            .andExpect(jsonPath("$.reembolsableTarjeta").doesNotExist());
     }
 
     // ------------------------------------------------------------------ reversos de Stripe

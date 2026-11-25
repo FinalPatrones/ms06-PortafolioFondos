@@ -43,9 +43,10 @@ class Ms11PagosTest {
 
     @Test
     void elConstructorDeSpringUsaLaUrlYElTimeoutConfigurados() {
-        Ms11Pagos real = new Ms11Pagos(RestClient.builder(), new PropiedadesMs06(null,
+        Ms11Pagos real = new Ms11Pagos(RestClient.builder(), new PropiedadesMs06(null, null,
             new PropiedadesMs06.Ms11("http://127.0.0.1:9", Duration.ofMillis(200))));
-        assertThatThrownBy(() -> real.reembolsable(USUARIO)).isInstanceOf(PagosNoDisponiblesException.class);
+        assertThatThrownBy(() -> real.crearCheckout(USUARIO, BigDecimal.TEN))
+            .isInstanceOf(PagosNoDisponiblesException.class);
     }
 
     @Test
@@ -95,38 +96,6 @@ class Ms11PagosTest {
         ms11.reset();
         ms11.expect(requestTo(url)).andRespond(withException(new IOException("sin red")));
         assertThatThrownBy(() -> pagos.consultar(USUARIO, DEPOSITO)).isInstanceOf(PagosNoDisponiblesException.class);
-    }
-
-    @Test
-    void reembolsableYReembolso() {
-        ms11.expect(requestTo(BASE + "/interno/pagos/reembolsable?usuario_id=" + USUARIO))
-            .andRespond(withSuccess("{\"reembolsable\":70.5}", MediaType.APPLICATION_JSON));
-        assertThat(pagos.reembolsable(USUARIO)).isEqualByComparingTo("70.5");
-
-        ms11.reset();
-        UUID movimiento = UUID.randomUUID();
-        ms11.expect(requestTo(BASE + "/interno/pagos/reembolsos")).andExpect(method(HttpMethod.POST))
-            .andExpect(content().json("{\"usuario_id\":\"" + USUARIO + "\",\"movimiento_id\":\"" + movimiento
-                + "\",\"monto\":\"40\"}", JsonCompareMode.STRICT))
-            .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
-                .body("{\"reembolsado\":30.0,\"reembolsos\":[]}"));
-        assertThat(pagos.reembolsar(USUARIO, movimiento, new BigDecimal("40"))).isEqualByComparingTo("30");
-    }
-
-    @Test
-    void unReembolsoRechazadoOFallidoNoSeConfundeConUnoHecho() {
-        UUID movimiento = UUID.randomUUID();
-        ms11.expect(requestTo(BASE + "/interno/pagos/reembolsos")).andRespond(withStatus(HttpStatus.CONFLICT));
-        assertThatThrownBy(() -> pagos.reembolsar(USUARIO, movimiento, BigDecimal.ONE))
-            .isInstanceOf(ReembolsoRechazadoException.class);
-        ms11.reset();
-        ms11.expect(requestTo(BASE + "/interno/pagos/reembolsos")).andRespond(withStatus(HttpStatus.BAD_GATEWAY));
-        assertThatThrownBy(() -> pagos.reembolsar(USUARIO, movimiento, BigDecimal.ONE))
-            .isInstanceOf(PagosNoDisponiblesException.class);
-        ms11.reset();
-        ms11.expect(requestTo(BASE + "/interno/pagos/reembolsos")).andRespond(withException(new IOException("x")));
-        assertThatThrownBy(() -> pagos.reembolsar(USUARIO, movimiento, BigDecimal.ONE))
-            .isInstanceOf(PagosNoDisponiblesException.class);
     }
 
     @Test

@@ -21,9 +21,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -72,7 +70,9 @@ public class FondosControlador {
             .map(MovimientoDto::de).toList();
     }
 
-    @Operation(summary = "Desglose de un movimiento: valor, comisión de Acciones UD y del comisionista")
+    @Operation(summary = "Desglose de un movimiento: valor, comisión de Acciones UD y del comisionista",
+        description = "En depósitos y retiros, transferencia = estado en el custodio (PENDIENTE, ENVIADA, "
+            + "COMPLETADA o RECHAZADA); null si no aplica o ms05 no responde.")
     @ApiResponse(responseCode = "200", description = "Movimiento con su comisión y, en ventas, la ganancia realizada")
     @ApiResponse(responseCode = "404", description = "No existe o es de otro usuario (codigo NO_ENCONTRADO)")
     @GetMapping("/movimientos/{id}")
@@ -117,30 +117,31 @@ public class FondosControlador {
         return EstadoDepositoDto.de(fondos.estadoDeposito(usuario.id(), id));
     }
 
-    @Operation(summary = "Cuánto de un retiro puede volver a la tarjeta",
-        description = "Lo depositado por Stripe que aún no se ha devuelto. null si la pasarela no responde.")
-    @ApiResponse(responseCode = "200", description = "reembolsableTarjeta en USD")
-    @GetMapping("/retiros/reembolsable")
-    public Map<String, BigDecimal> reembolsable(@Parameter(hidden = true) UsuarioAutenticado usuario) {
-        Map<String, BigDecimal> respuesta = new HashMap<>();
-        respuesta.put("reembolsableTarjeta", fondos.reembolsableTarjeta(usuario.id()));
-        return respuesta;
+    @Operation(summary = "Cuánto se puede retirar ya",
+        description = "retirable = disponible menos lo depositado que Alpaca aún no liquida (enLiquidacion). Ese "
+            + "dinero sí sirve para comprar; solo el retiro espera a que el custodio lo confirme.")
+    @ApiResponse(responseCode = "200", description = "disponible, retirable y enLiquidacion en USD")
+    @ApiResponse(responseCode = "503", description = "CUSTODIO_NO_DISPONIBLE: ms05 no respondió")
+    @GetMapping("/retiros/disponible")
+    public FondosServicio.Retirable retirable(@Parameter(hidden = true) UsuarioAutenticado usuario) {
+        return fondos.retirable(usuario.id());
     }
 
     @Operation(summary = "Retira fondos disponibles con el código de verificación (CU-22)",
-        description = "Primero POST /fondos/otp con la operación RETIRO y el mismo monto. Lo depositado por Stripe "
-            + "vuelve a la tarjeta (aTarjeta); el resto llega por transferencia bancaria (porTransferencia).")
-    @ApiResponse(responseCode = "201", description = "Retiro registrado con su desglose")
+        description = "Primero POST /fondos/otp con la operación RETIRO y el mismo monto. Sale completo por "
+            + "transferencia del custodio (Alpaca) a la cuenta bancaria del usuario. Solo se puede retirar lo ya "
+            + "liquidado en Alpaca (GET /fondos/retiros/disponible).")
+    @ApiResponse(responseCode = "201", description = "Retiro registrado")
     @ApiResponse(responseCode = "401", description = "Código incorrecto o vencido")
     @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO")
-    @ApiResponse(responseCode = "409", description = "FONDOS_INSUFICIENTES, LIMITE_* o REEMBOLSO_RECHAZADO")
-    @ApiResponse(responseCode = "503", description = "PAGOS_NO_DISPONIBLES: no se descontó nada")
+    @ApiResponse(responseCode = "409", description = "FONDOS_INSUFICIENTES, FONDOS_EN_LIQUIDACION o LIMITE_*")
+    @ApiResponse(responseCode = "503", description = "CUSTODIO_NO_DISPONIBLE: no se descontó nada")
     @PostMapping("/retiros")
     @ResponseStatus(HttpStatus.CREATED)
-    public RetiroDto retirar(@Parameter(hidden = true) UsuarioAutenticado usuario,
+    public MovimientoDto retirar(@Parameter(hidden = true) UsuarioAutenticado usuario,
             @RequestHeader(name = CLAVE, required = false) String clave, @Valid @RequestBody OperacionDto cuerpo) {
         FondosOtpControlador.exigirQuePuedaMoverFondos(usuario);
-        return RetiroDto.de(fondos.retirar(usuario.id(), cuerpo.monto(), cuerpo.codigo(), clave));
+        return MovimientoDto.de(fondos.retirar(usuario.id(), cuerpo.monto(), cuerpo.codigo(), clave));
     }
 
     /** Monto de un depósito. */
@@ -157,18 +158,6 @@ public class FondosControlador {
         static EstadoDepositoDto de(FondosServicio.EstadoDepositoVista v) {
             return new EstadoDepositoDto(v.deposito().depositoId(), v.deposito().estado(), v.deposito().monto(),
                 v.deposito().motivoFallo(), v.acreditado());
-        }
-    }
-
-    /** Retiro con su desglose: a la tarjeta y por transferencia (null en un reintento). */
-    public record RetiroDto(UUID id, String tipo, BigDecimal monto, Instant ocurridoEn, BigDecimal aTarjeta,
-            BigDecimal porTransferencia) {
-
-        static RetiroDto de(FondosServicio.RetiroHecho r) {
-            BigDecimal transferencia = r.aTarjeta() == null ? null
-                : r.movimiento().monto().abs().subtract(r.aTarjeta());
-            return new RetiroDto(r.movimiento().id(), r.movimiento().tipo().name(), r.movimiento().monto(),
-                r.movimiento().ocurridoEn(), r.aTarjeta(), transferencia);
         }
     }
 
