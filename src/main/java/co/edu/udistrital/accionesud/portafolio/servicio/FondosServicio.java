@@ -13,6 +13,10 @@ import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable.FondosDelDia;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
+import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.CheckoutDeposito;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.EstadoDeposito;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -35,6 +40,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class FondosServicio {
 
+    /** Referencia del movimiento DEPOSITO de un pago de Stripe: {@code STRIPE:<depositoId de ms11>}. */
+    public static final String PREFIJO_STRIPE = "STRIPE:";
+
     private static final int TAMANO_MAXIMO = 100;
 
     private final LibroContable libro;
@@ -45,10 +53,12 @@ public class FondosServicio {
     private final TransactionTemplate transaccion;
     private final Clock reloj;
     private final LimitesFondos limites;
+    private final PasarelaPagos pagos;
+    private final LiquidacionServicio liquidacion;
 
     public FondosServicio(LibroContable libro, LecturasDb02 lecturas, SegundoFactor segundoFactor,
             ReservasServicio reservas, Eventos eventos, TransactionTemplate transaccion, Clock reloj,
-            LimitesFondos limites) {
+            LimitesFondos limites, PasarelaPagos pagos, LiquidacionServicio liquidacion) {
         this.libro = libro;
         this.lecturas = lecturas;
         this.segundoFactor = segundoFactor;
@@ -57,6 +67,8 @@ public class FondosServicio {
         this.transaccion = transaccion;
         this.reloj = reloj;
         this.limites = limites;
+        this.pagos = pagos;
+        this.liquidacion = liquidacion;
     }
 
     public CuentaSaldo saldo(UUID usuarioId) {
@@ -77,37 +89,113 @@ public class FondosServicio {
     }
 
     /**
-     * Depósito. Con la misma {@code clave} de idempotencia, un reintento devuelve el
-     * movimiento ya hecho sin pedir otro código (el primero ya se consumió).
+     * El depósito con código quedó reemplazado por Stripe Checkout: el dinero tiene que
+     * entrar de verdad antes de acreditarse.
      */
     public Movimiento depositar(UUID usuarioId, BigDecimal monto, String codigo, String clave) {
-        return mover(usuarioId, OperacionFondos.DEPOSITO, monto, codigo, clave);
+        throw new OperacionRechazadaException(OperacionRechazadaException.DEPOSITO_POR_STRIPE,
+            "Los depósitos se pagan con tarjeta en Stripe: use POST /fondos/depositos/checkout");
     }
 
-    public Movimiento retirar(UUID usuarioId, BigDecimal monto, String codigo, String clave) {
-        return mover(usuarioId, OperacionFondos.RETIRO, monto, codigo, clave);
-    }
-
-    private Movimiento mover(UUID usuarioId, OperacionFondos operacion, BigDecimal monto, String codigo,
-            String clave) {
+    /**
+     * Abre el pago de un depósito en Stripe Checkout. Valida antes los límites del custodio,
+     * para no cobrar algo que Alpaca rechazaría. El saldo se acredita cuando Stripe confirma el
+     * pago ({@link #acreditarDeposito}), no aquí.
+     */
+    public CheckoutDeposito checkoutDeposito(UUID usuarioId, BigDecimal monto) {
         BigDecimal valor = Montos.dinero(monto);
-        String referencia = clave == null || clave.isBlank() ? null
-            : operacion.name() + ":" + usuarioId + ":" + clave.trim();
-        if (referencia != null) {
+        validarLimites(usuarioId, OperacionFondos.DEPOSITO, valor);
+        return pagos.crearCheckout(usuarioId, valor);
+    }
+
+    /** Estado del depósito en Stripe y si ya está acreditado en el libro (pantalla de regreso). */
+    public EstadoDepositoVista estadoDeposito(UUID usuarioId, UUID depositoId) {
+        EstadoDeposito estado = pagos.consultar(usuarioId, depositoId);
+        return new EstadoDepositoVista(estado, libro.existeReferencia(PREFIJO_STRIPE + depositoId));
+    }
+
+    /** Lo que se puede devolver a la tarjeta; null si ms11 no responde (solo informativo). */
+    public BigDecimal reembolsableTarjeta(UUID usuarioId) {
+        try {
+            return pagos.reembolsable(usuarioId);
+        } catch (PagosNoDisponiblesException e) {
+            return null;
+        }
+    }
+
+    /**
+     * ms11 avisa que Stripe confirmó el pago. Idempotente por el depósito (referencia
+     * {@code STRIPE:<depositoId>}): un reintento del webhook no acredita dos veces. Si el
+     * custodio no lo aceptaría (otro depósito hoy) lanza LIMITE_* y ms11 devuelve el pago.
+     */
+    public Acreditacion acreditarDeposito(UUID depositoId, UUID usuarioId, BigDecimal monto) {
+        String referencia = PREFIJO_STRIPE + depositoId;
+        Optional<Movimiento> hecho = libro.movimientoPorReferencia(referencia);
+        if (hecho.isPresent()) {
+            return new Acreditacion(hecho.get(), false);
+        }
+        BigDecimal valor = Montos.dinero(monto);
+        validarLimites(usuarioId, OperacionFondos.DEPOSITO, valor);
+        try {
+            return new Acreditacion(transaccion.execute(estado ->
+                registrar(usuarioId, OperacionFondos.DEPOSITO, valor, referencia, UUID.randomUUID())), true);
+        } catch (DuplicateKeyException carrera) {
+            return new Acreditacion(libro.movimientoPorReferencia(referencia).orElseThrow(() -> carrera), false);
+        }
+    }
+
+    /**
+     * Reverso pedido por ms11: un contracargo o un reembolso hecho desde Stripe (depósito) o
+     * un reembolso a la tarjeta que falló (retiro). Idempotente por {@code referencia}; el
+     * monto no pasa del movimiento original.
+     */
+    public Movimiento revertirPorPago(UUID usuarioId, TipoMovimiento tipo, UUID depositoId, UUID movimientoId,
+            BigDecimal monto, String referencia, String motivo) {
+        return transaccion.execute(estado -> {
             Optional<Movimiento> hecho = libro.movimientoPorReferencia(referencia);
             if (hecho.isPresent()) {
                 return hecho.get();
             }
-        }
-        validarLimites(usuarioId, operacion, valor);
-        if (operacion == OperacionFondos.RETIRO) {
-            exigirSaldo(saldo(usuarioId), valor);
-        }
-        segundoFactor.verificar(usuarioId, operacion, valor, codigo);
-        return transaccion.execute(estado -> registrar(usuarioId, operacion, valor, referencia));
+            Optional<Movimiento> original = tipo == TipoMovimiento.DEPOSITO
+                ? libro.movimientoPorReferencia(PREFIJO_STRIPE + depositoId)
+                    .filter(m -> m.usuarioId().equals(usuarioId))
+                : libro.movimiento(usuarioId, movimientoId).filter(m -> m.tipo() == TipoMovimiento.RETIRO);
+            Movimiento m = original.orElseThrow(() -> new OperacionRechazadaException(
+                OperacionRechazadaException.NO_ENCONTRADO, "No hay un " + tipo + " que revertir"));
+            BigDecimal valor = Montos.dinero(monto).min(m.monto().abs());
+            return liquidacion.revertir(m, valor, referencia, motivo, reloj.instant());
+        });
     }
 
-    private Movimiento registrar(UUID usuarioId, OperacionFondos operacion, BigDecimal valor, String referencia) {
+    /**
+     * Retiro con código. Dentro de la transacción (con la cuenta bloqueada) se pide a ms11 que
+     * devuelva a la tarjeta lo que se pueda de los depósitos por Stripe; si Stripe lo rechaza,
+     * no se descuenta nada. El retiro completo sale del custodio ({@code FondosRetirados}): la
+     * parte que no volvió a la tarjeta llega por transferencia bancaria.
+     */
+    public RetiroHecho retirar(UUID usuarioId, BigDecimal monto, String codigo, String clave) {
+        BigDecimal valor = Montos.dinero(monto);
+        String referencia = clave == null || clave.isBlank() ? null
+            : OperacionFondos.RETIRO.name() + ":" + usuarioId + ":" + clave.trim();
+        if (referencia != null) {
+            Optional<Movimiento> hecho = libro.movimientoPorReferencia(referencia);
+            if (hecho.isPresent()) {
+                return new RetiroHecho(hecho.get(), null);
+            }
+        }
+        validarLimites(usuarioId, OperacionFondos.RETIRO, valor);
+        exigirSaldo(saldo(usuarioId), valor);
+        segundoFactor.verificar(usuarioId, OperacionFondos.RETIRO, valor, codigo);
+        return transaccion.execute(estado -> {
+            UUID id = UUID.randomUUID();
+            exigirSaldo(libro.cuentaParaActualizar(usuarioId, reloj.instant()), valor);
+            BigDecimal aTarjeta = Montos.dinero(pagos.reembolsar(usuarioId, id, valor)).min(valor);
+            return new RetiroHecho(registrar(usuarioId, OperacionFondos.RETIRO, valor, referencia, id), aTarjeta);
+        });
+    }
+
+    private Movimiento registrar(UUID usuarioId, OperacionFondos operacion, BigDecimal valor, String referencia,
+            UUID id) {
         Instant ahora = reloj.instant();
         CuentaSaldo cuenta = libro.cuentaParaActualizar(usuarioId, ahora);
         boolean deposito = operacion == OperacionFondos.DEPOSITO;
@@ -117,7 +205,7 @@ public class FondosServicio {
         BigDecimal conSigno = deposito ? valor : valor.negate();
         CuentaSaldo despues = cuenta.mover(conSigno, BigDecimal.ZERO, ahora);
         libro.guardar(despues);
-        Movimiento m = new Movimiento(UUID.randomUUID(), usuarioId,
+        Movimiento m = new Movimiento(id, usuarioId,
             deposito ? TipoMovimiento.DEPOSITO : TipoMovimiento.RETIRO, null, null, conSigno, null, null, null,
             referencia, ahora);
         libro.insertar(m);
@@ -164,6 +252,18 @@ public class FondosServicio {
             throw new OperacionRechazadaException(OperacionRechazadaException.FONDOS_INSUFICIENTES,
                 "Saldo disponible insuficiente: USD " + cuenta.disponible());
         }
+    }
+
+    /** Resultado de acreditar un depósito; {@code nuevo} es false si ya estaba acreditado. */
+    public record Acreditacion(Movimiento movimiento, boolean nuevo) {
+    }
+
+    /** Depósito de Stripe con su acreditación en el libro. */
+    public record EstadoDepositoVista(EstadoDeposito deposito, boolean acreditado) {
+    }
+
+    /** Retiro registrado y cuánto volvió a la tarjeta (null si es un reintento de uno ya hecho). */
+    public record RetiroHecho(Movimiento movimiento, BigDecimal aTarjeta) {
     }
 
     /** Movimiento con su desglose de comisión y, en las ventas, la ganancia o pérdida. */

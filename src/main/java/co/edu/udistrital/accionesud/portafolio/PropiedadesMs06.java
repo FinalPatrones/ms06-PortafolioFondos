@@ -8,9 +8,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * variables de entorno están en application.properties.
  */
 @ConfigurationProperties("ms06")
-public record PropiedadesMs06(Ms01 ms01) {
+public record PropiedadesMs06(Ms01 ms01, Ms11 ms11) {
 
     /** Cliente de los endpoints internos de ms01 (red backend). */
     public record Ms01(String url, Duration timeout) {
+    }
+
+    /** Cliente de los endpoints internos de ms11 (pagos con Stripe, red backend). */
+    public record Ms11(String url, Duration timeout) {
     }
 }

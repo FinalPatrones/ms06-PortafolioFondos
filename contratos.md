@@ -14,13 +14,14 @@
 | GET | `/portafolio` | JWT | Posiciones con valorización y porcentaje de ganancia o pérdida. |
 | GET | `/portafolio/posiciones/{ticker}` | JWT | Detalle de una posición. |
 | GET | `/fondos/saldo` | JWT | Saldo disponible, reservado y total. |
-| POST | `/fondos/otp` | JWT · inversionista ACTIVO | Pide a ms01 el código de un depósito o un retiro por un monto. **Implementado.** |
-| POST | `/fondos/depositos` | JWT · inversionista ACTIVO | Depósito con código e `Idempotency-Key` (AUD-144). |
-| POST | `/fondos/retiros` | JWT · inversionista ACTIVO | Retiro con código e `Idempotency-Key`; no supera el disponible (AUD-144). |
+| POST | `/fondos/otp` | JWT · inversionista ACTIVO | Pide a ms01 el código de un **retiro** por un monto. Para `DEPOSITO` responde 410 `DEPOSITO_POR_STRIPE` (25-nov). |
+| POST | `/fondos/depositos/checkout` | JWT · inversionista ACTIVO | **25-nov:** valida la cuenta y los límites del custodio y abre Stripe Checkout (ms11): `{depositoId, url}`. 409 `LIMITE_*`, 503 `PAGOS_NO_DISPONIBLES`. El saldo se acredita cuando Stripe confirma el pago. |
+| GET | `/fondos/depositos/{id}` | JWT | **25-nov:** estado del depósito en Stripe (`pendiente`, `pagado`, `fallido`, `vencido`, `rechazado`), `motivoFallo` y `acreditado`. |
+| POST | `/fondos/depositos` | JWT | **25-nov:** 410 `DEPOSITO_POR_STRIPE` (antes: depósito con código). |
+| POST | `/fondos/retiros` | JWT · inversionista ACTIVO | Retiro con código e `Idempotency-Key`; no supera el disponible. **25-nov:** responde `aTarjeta` (devuelto por Stripe, hasta lo depositado con tarjeta) y `porTransferencia` (por el custodio). 409 `REEMBOLSO_RECHAZADO` o 503 `PAGOS_NO_DISPONIBLES`: no se descuenta nada. |
+| GET | `/fondos/retiros/reembolsable` | JWT | **25-nov:** `{reembolsableTarjeta}` (null si ms11 no responde). |
 | GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros `tipo`, `ticker` (19-nov, desglose de compras de una posición), `desde`, `hasta`, `pagina` y `tamano`. |
 | GET | `/fondos/movimientos/{id}` | JWT | Desglose: valor, comisión de Acciones UD y comisión del comisionista. |
-| POST | `/fondos/otp` | JWT · inversionista ACTIVO | Envía el código de un solo uso (ms01) atado a operación y monto. |
-| POST | `/fondos/depositos`, `/fondos/retiros` | JWT · inversionista ACTIVO | `{monto, codigo}`; cabecera `Idempotency-Key` opcional. |
 | GET | `/pyg?desde=&hasta=` | JWT | Ganancias y pérdidas en el periodo. |
 | GET | `/comisionistas/me/liquidaciones` | JWT · comisionista | Liquidación del comisionista autenticado. |
 | GET, PUT | `/admin/comisiones/parametros` | JWT · administrador | Porcentaje por mercado y división Acciones UD / comisionista. |
@@ -30,6 +31,8 @@
 | GET | `/interno/comisiones/ordenes?ids=` | Red backend (ms12) | **19-nov.** Comisión cobrada por orden (suma de sus ejecuciones): `[{ ordenId, base, porcentaje, total, parteAccionesUd, parteComisionista }]`; las órdenes sin ejecutar no aparecen. Hasta 200 ids. |
 | POST | `/interno/reservas` | Interno (ms04) | Crea la reserva de fondos o acciones (idempotente por `ordenId`). |
 | DELETE | `/interno/reservas/{reservaId}` | Interno (ms04) | Libera lo que quede de la reserva. |
+| POST | `/interno/fondos/depositos` | Interno (ms11) | **25-nov:** acredita un depósito que Stripe confirmó, idempotente por `depositoId` (referencia `STRIPE:<depositoId>`): 201 nuevo, 200 si ya estaba. 409 `LIMITE_*` si el custodio no lo aceptaría (ms11 devuelve el pago). |
+| POST | `/interno/fondos/reversos` | Interno (ms11) | **25-nov:** `REVERSO_DEPOSITO` (reembolso desde Stripe, contracargo) o `REVERSO_RETIRO` (reembolso a la tarjeta fallido), parcial, idempotente por `referencia`. 404 si no hay original. |
 
 ## Depósitos y retiros con código (HU-33 · RF-35 · CU-22)
 
@@ -61,6 +64,7 @@ Antes de enviar el código (`POST /fondos/otp`) y al confirmar, ms06 rechaza con
 |---|---|---|
 | ms01 | `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` | Código de un solo uso de depósitos y retiros (`MS01_URL`, por defecto `http://ms01:8080`). |
 | ms05 | `/interno/transferencias` (AUD-194) | Fondeo en el sandbox de Alpaca (pendiente). |
+| ms11 | `/interno/pagos/depositos`, `/depositos/{id}`, `/depositos/{id}/devolucion`, `/reembolsos`, `/reembolsable` | **25-nov:** depósitos con Stripe Checkout y reembolsos de los retiros (`MS11_URL`, por defecto `http://ms11:3000`). Si el custodio rechaza un depósito por Stripe (`TransferenciaRechazada`), además del reverso se pide a ms11 devolver el pago. |
 
 ## Eventos publicados (RabbitMQ, con outbox)
 

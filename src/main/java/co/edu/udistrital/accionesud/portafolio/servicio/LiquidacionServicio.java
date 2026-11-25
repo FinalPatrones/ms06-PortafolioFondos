@@ -14,6 +14,8 @@ import co.edu.udistrital.accionesud.portafolio.eventos.EventoRecibido;
 import co.edu.udistrital.accionesud.portafolio.eventos.Eventos;
 import co.edu.udistrital.accionesud.portafolio.fondo.FondoAccionesUd;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
+import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -59,15 +61,17 @@ public class LiquidacionServicio {
     private final Eventos eventos;
     private final FondoAccionesUd fondo;
     private final Clock reloj;
+    private final PasarelaPagos pagos;
 
     public LiquidacionServicio(LibroContable libro, ReservasServicio reservas, ComisionesServicio comisiones,
-            Eventos eventos, FondoAccionesUd fondo, Clock reloj) {
+            Eventos eventos, FondoAccionesUd fondo, Clock reloj, PasarelaPagos pagos) {
         this.libro = libro;
         this.reservas = reservas;
         this.comisiones = comisiones;
         this.eventos = eventos;
         this.fondo = fondo;
         this.reloj = reloj;
+        this.pagos = pagos;
     }
 
     /** Resultado del procesamiento, para el log. */
@@ -117,16 +121,31 @@ public class LiquidacionServicio {
         }
         Movimiento original = libro.movimiento(usuarioId, movimientoId).orElseThrow(() ->
             new EventoInvalidoException("el movimiento " + movimientoId + " no existe para el usuario " + usuarioId));
-        TipoMovimiento tipo = switch (original.tipo()) {
-            case DEPOSITO -> TipoMovimiento.REVERSO_DEPOSITO;
-            case RETIRO -> TipoMovimiento.REVERSO_RETIRO;
-            default -> throw new EventoInvalidoException(
-                "el movimiento " + movimientoId + " no es un depósito ni un retiro");
-        };
-        BigDecimal delta = original.monto().negate();
+        if (original.tipo() != TipoMovimiento.DEPOSITO && original.tipo() != TipoMovimiento.RETIRO) {
+            throw new EventoInvalidoException("el movimiento " + movimientoId + " no es un depósito ni un retiro");
+        }
+        String motivo = e.textoOpcional("motivo");
+        revertir(original, original.monto().abs(), referencia, motivo, ahora);
+        devolverATarjeta(original, motivo);
+        return Resultado.APLICADO;
+    }
+
+    /**
+     * Revierte {@code monto} (todo o parte) de un depósito o un retiro con un movimiento
+     * REVERSO_DEPOSITO o REVERSO_RETIRO y la {@code referencia} dada (única: un reintento no lo
+     * repite). El saldo puede quedar negativo si el usuario ya usó el dinero: se registra igual.
+     * Lo usan el rechazo del custodio y los reversos de Stripe (contracargo, reembolso fallido).
+     */
+    public Movimiento revertir(Movimiento original, BigDecimal monto, String referencia, String motivo,
+            Instant ahora) {
+        UUID usuarioId = original.usuarioId();
+        TipoMovimiento tipo = original.tipo() == TipoMovimiento.DEPOSITO
+            ? TipoMovimiento.REVERSO_DEPOSITO : TipoMovimiento.REVERSO_RETIRO;
+        // El depósito sumó: su reverso resta. El retiro restó: su reverso suma.
+        BigDecimal delta = original.tipo() == TipoMovimiento.DEPOSITO ? monto.negate() : monto;
         CuentaSaldo despues = libro.cuentaParaActualizar(usuarioId, ahora).mover(delta, BigDecimal.ZERO, ahora);
         if (despues.disponible().signum() < 0) {
-            LOG.warn("El reverso de {} deja al usuario {} con saldo disponible de USD {}", movimientoId, usuarioId,
+            LOG.warn("El reverso de {} deja al usuario {} con saldo disponible de USD {}", original.id(), usuarioId,
                 despues.disponible());
         }
         libro.guardar(despues);
@@ -134,8 +153,29 @@ public class LiquidacionServicio {
             referencia, ahora);
         libro.insertar(reverso);
         reservas.saldoActualizado(despues, tipo.name(), delta, null, reverso.id(), ahora);
-        LOG.warn("{} de USD {} revertido: {}", original.tipo(), original.monto().abs(), e.textoOpcional("motivo"));
-        return Resultado.APLICADO;
+        LOG.warn("{} de USD {} revertido (USD {}): {}", original.tipo(), original.monto().abs(), monto, motivo);
+        return reverso;
+    }
+
+    /**
+     * Un depósito pagado con Stripe que el custodio no aceptó: además del reverso, el pago
+     * vuelve a la tarjeta. Si ms11 no responde queda en el log (el reverso ya se hizo) y se
+     * devuelve a mano desde el Dashboard de Stripe.
+     */
+    private void devolverATarjeta(Movimiento original, String motivo) {
+        String referencia = original.referencia();
+        if (original.tipo() != TipoMovimiento.DEPOSITO || referencia == null
+                || !referencia.startsWith(FondosServicio.PREFIJO_STRIPE)) {
+            return;
+        }
+        UUID depositoId = UUID.fromString(referencia.substring(FondosServicio.PREFIJO_STRIPE.length()));
+        try {
+            pagos.devolverDeposito(original.usuarioId(), depositoId, motivo == null ? null
+                : motivo.substring(0, Math.min(motivo.length(), 60)));
+        } catch (PagosNoDisponiblesException ex) {
+            LOG.error("No se pudo devolver a la tarjeta el depósito {} de Stripe; devuélvalo desde el Dashboard",
+                depositoId, ex);
+        }
     }
 
     private Resultado liquidar(EventoRecibido e, boolean ultima, Instant ahora) {

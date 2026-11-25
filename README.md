@@ -9,7 +9,7 @@ Microservicio de **Acciones UD**, plataforma web de day trading del proyecto fin
 | Lenguaje / framework | Java · Spring Boot |
 | Almacenamiento | db01 PostgreSQL (`bd_portafolio`) · db02 réplica · db04 redis-cache (lectura) |
 | Contratos | [contratos.md](contratos.md) (borrador) |
-| Estado | Código de un solo uso de depósitos y retiros (`POST /fondos/otp` y cliente de ms01, 4 nov); el resto del libro contable está pendiente |
+| Estado | Libro contable, saga y fondo de Acciones UD en producción. Depósitos con tarjeta por Stripe (ms11) y retiros con reembolso a la tarjeta (25-nov) |
 
 ## Qué hace
 
@@ -70,6 +70,13 @@ Es dinero: el saldo nunca puede quedar negativo, una orden no puede gastar el mi
 | Configuración externa | Porcentajes y división cambian sin desplegar. |
 | Alta cohesión | La comisión se calcula donde se liquida. |
 
+## Depósitos y retiros con Stripe (25-nov)
+
+- **Depósito:** `POST /fondos/depositos/checkout` valida al inversionista ACTIVO y los límites del custodio y pide a ms11 la sesión de Stripe Checkout. No hay código: Stripe verifica al titular de la tarjeta. Cuando Stripe confirma el pago, ms11 llama a `POST /interno/fondos/depositos` y ms06 acredita (referencia `STRIPE:<depositoId>`, idempotente) y publica `FondosDepositados` como antes, así que ms05 sigue haciendo la transferencia en Alpaca.
+- **Retiro:** sigue con el código. Dentro de la transacción, con la cuenta bloqueada, pide a ms11 devolver a la tarjeta hasta lo depositado por Stripe (`aTarjeta`); el resto (`porTransferencia`) sale por el custodio. Si Stripe rechaza el reembolso, no se descuenta nada.
+- **Reversos de Stripe:** contracargos, reembolsos hechos desde el Dashboard y reembolsos fallidos llegan por `POST /interno/fondos/reversos` y reutilizan `LiquidacionServicio.revertir`. Si el custodio rechaza la transferencia de un depósito por Stripe, además del reverso se pide a ms11 devolver el pago.
+- **Límite conocido:** si Alpaca rechaza el ACH de salida de un retiro que ya se devolvió a la tarjeta, el `REVERSO_RETIRO` devuelve el saldo aunque la tarjeta ya recibió el dinero. En el sandbox no ocurre porque los límites se validan antes.
+
 ## Pendientes
 
 - La división 60/40 depende del escenario 6 (comisionistas), cuyo alcance sigue en negociación; el estado "Firmada por Comisionista" y la división aparecen en el enunciado de todos modos.
@@ -88,6 +95,8 @@ make integracion   # Postman: ms06 en :8106, ms01 en :8101 y ms08 simulado en :3
 |---|---|---|
 | `MS01_URL` | `http://ms01:8080` | Endpoints internos de ms01 (red backend). |
 | `MS01_TIMEOUT` | `5s` | Conexión y lectura hacia ms01. |
+| `MS11_URL` | `http://ms11:3000` | Pagos con Stripe (`/interno/pagos`, red backend). |
+| `MS11_TIMEOUT` | `15s` | Conexión y lectura hacia ms11 (incluye la llamada a Stripe). |
 
 ## Ejecución local
 

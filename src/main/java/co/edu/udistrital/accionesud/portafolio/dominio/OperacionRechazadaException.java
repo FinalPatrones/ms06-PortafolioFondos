@@ -20,6 +20,8 @@ public class OperacionRechazadaException extends RuntimeException {
     public static final String LIMITE_DIARIO = "LIMITE_DIARIO";
     /** Ya hizo las operaciones permitidas hoy (Alpaca: una transferencia ACH por día hábil y sentido). */
     public static final String LIMITE_OPERACIONES = "LIMITE_OPERACIONES";
+    /** El depósito con código ya no existe: se paga con tarjeta en Stripe Checkout (410). */
+    public static final String DEPOSITO_POR_STRIPE = "DEPOSITO_POR_STRIPE";
 
     private final String codigo;
 

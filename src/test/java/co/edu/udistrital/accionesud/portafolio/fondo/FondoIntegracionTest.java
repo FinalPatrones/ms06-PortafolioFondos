@@ -67,8 +67,9 @@ class FondoIntegracionTest extends PruebaConPostgres {
     private UUID comprar(UUID comisionista) throws Exception {
         UUID usuario = UUID.randomUUID();
         UUID orden = UUID.randomUUID();
-        mvc.perform(como(post("/fondos/depositos"), usuario, "INVERSIONISTA")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":5000,\"codigo\":\"123456\"}"))
+        mvc.perform(post("/interno/fondos/depositos").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"depositoId\":\"" + UUID.randomUUID() + "\",\"usuarioId\":\"" + usuario
+                    + "\",\"monto\":5000}"))
             .andExpect(status().isCreated());
         String cuerpo = "{\"ordenId\":\"" + orden + "\",\"usuarioId\":\"" + usuario
             + "\",\"lado\":\"COMPRA\",\"ticker\":\"AAPL\",\"mercadoCodigo\":\"NASDAQ\",\"cantidad\":10,\"monto\":1100}";

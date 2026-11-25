@@ -3,6 +3,8 @@ package co.edu.udistrital.accionesud.portafolio.web;
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import co.edu.udistrital.accionesud.portafolio.otp.IdentidadNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
+import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException;
+import co.edu.udistrital.accionesud.portafolio.pagos.ReembolsoRechazadoException;
 import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
@@ -23,6 +25,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class ManejadorErrores {
 
     private static final Logger LOG = LoggerFactory.getLogger(ManejadorErrores.class);
+    private static final String CODIGO = "codigo";
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ProblemDetail datosInvalidos(MethodArgumentNotValidException e) {
@@ -68,10 +71,11 @@ public class ManejadorErrores {
             case OperacionRechazadaException.NO_ENCONTRADO -> HttpStatus.NOT_FOUND;
             case OperacionRechazadaException.SIN_PERMISO -> HttpStatus.FORBIDDEN;
             case OperacionRechazadaException.DATOS_INVALIDOS -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case OperacionRechazadaException.DEPOSITO_POR_STRIPE -> HttpStatus.GONE;
             default -> HttpStatus.CONFLICT;
         };
         ProblemDetail problema = ProblemDetail.forStatusAndDetail(estado, e.getMessage());
-        problema.setProperty("codigo", e.getCodigo());
+        problema.setProperty(CODIGO, e.getCodigo());
         return problema;
     }
 
@@ -85,5 +89,22 @@ public class ManejadorErrores {
         LOG.error("Fallo la llamada a ms01 por el código de verificación: {}",
             e.getCause() == null ? "" : e.getCause().getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /** ms11 o Stripe no respondieron: no se movió dinero. */
+    @ExceptionHandler(PagosNoDisponiblesException.class)
+    ProblemDetail pagosNoDisponibles(PagosNoDisponiblesException e) {
+        LOG.error("Fallo la llamada a ms11 (pagos): {}", e.getCause() == null ? "" : e.getCause().getMessage());
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+        problema.setProperty(CODIGO, "PAGOS_NO_DISPONIBLES");
+        return problema;
+    }
+
+    /** Stripe no devolvió el retiro a la tarjeta: el retiro no se hizo. */
+    @ExceptionHandler(ReembolsoRechazadoException.class)
+    ProblemDetail reembolsoRechazado(ReembolsoRechazadoException e) {
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+        problema.setProperty(CODIGO, "REEMBOLSO_RECHAZADO");
+        return problema;
     }
 }
