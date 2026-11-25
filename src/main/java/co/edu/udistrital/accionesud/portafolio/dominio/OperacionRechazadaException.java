@@ -22,6 +22,8 @@ public class OperacionRechazadaException extends RuntimeException {
     public static final String LIMITE_OPERACIONES = "LIMITE_OPERACIONES";
     /** El depósito con código ya no existe: se paga con tarjeta en Stripe Checkout (410). */
     public static final String DEPOSITO_POR_STRIPE = "DEPOSITO_POR_STRIPE";
+    /** Parte del saldo viene de depósitos que el custodio aún no liquida: no se puede retirar todavía. */
+    public static final String FONDOS_EN_LIQUIDACION = "FONDOS_EN_LIQUIDACION";
 
     private final String codigo;
 

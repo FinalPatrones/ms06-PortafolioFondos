@@ -43,7 +43,7 @@ class Ms01SegundoFactorTest {
     @Test
     void elConstructorDeSpringUsaLaUrlYElTimeoutConfigurados() {
         Ms01SegundoFactor real = new Ms01SegundoFactor(RestClient.builder(),
-            new PropiedadesMs06(new PropiedadesMs06.Ms01("http://127.0.0.1:9", Duration.ofMillis(200)), null));
+            new PropiedadesMs06(new PropiedadesMs06.Ms01("http://127.0.0.1:9", Duration.ofMillis(200)), null, null));
 
         assertThatThrownBy(() -> real.solicitar(ID, OperacionFondos.RETIRO, MONTO))
             .isInstanceOf(IdentidadNoDisponibleException.class);

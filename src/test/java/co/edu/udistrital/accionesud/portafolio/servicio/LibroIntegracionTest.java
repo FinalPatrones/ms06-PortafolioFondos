@@ -19,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import co.edu.udistrital.accionesud.portafolio.PruebaConPostgres;
 import co.edu.udistrital.accionesud.portafolio.cotizaciones.Precios;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
+import co.edu.udistrital.accionesud.portafolio.custodio.CustodioDoble;
 import co.edu.udistrital.accionesud.portafolio.cotizaciones.Precios.Precio;
 import co.edu.udistrital.accionesud.portafolio.dominio.CuentaSaldo;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoInvalidoException;
@@ -80,12 +82,15 @@ class LibroIntegracionTest extends PruebaConPostgres {
     @MockitoBean
     private PasarelaPagos pagos;
 
+    @MockitoBean
+    private Custodio custodio;
+
     private UUID usuario;
 
     @BeforeEach
     void usuarioNuevo() {
         usuario = UUID.randomUUID();
-        when(pagos.reembolsar(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        CustodioDoble.todoLiquidado(custodio);
     }
 
     // ------------------------------------------------------------------ ayudas
@@ -194,7 +199,6 @@ class LibroIntegracionTest extends PruebaConPostgres {
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.intentosRestantes").value(2));
         assertThat(saldo().disponible()).isEqualByComparingTo("100");
-        verify(pagos, never()).reembolsar(any(), any(), any());
     }
 
     @Test

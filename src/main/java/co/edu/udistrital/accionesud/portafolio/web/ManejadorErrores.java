@@ -1,10 +1,10 @@
 package co.edu.udistrital.accionesud.portafolio.web;
 
+import co.edu.udistrital.accionesud.portafolio.custodio.CustodioNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import co.edu.udistrital.accionesud.portafolio.otp.IdentidadNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.pagos.PagosNoDisponiblesException;
-import co.edu.udistrital.accionesud.portafolio.pagos.ReembolsoRechazadoException;
 import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
@@ -100,11 +100,13 @@ public class ManejadorErrores {
         return problema;
     }
 
-    /** Stripe no devolvió el retiro a la tarjeta: el retiro no se hizo. */
-    @ExceptionHandler(ReembolsoRechazadoException.class)
-    ProblemDetail reembolsoRechazado(ReembolsoRechazadoException e) {
-        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
-        problema.setProperty(CODIGO, "REEMBOLSO_RECHAZADO");
+    /** ms05 no respondió: no se sabe qué está liquidado y el retiro no se hace. */
+    @ExceptionHandler(CustodioNoDisponibleException.class)
+    ProblemDetail custodioNoDisponible(CustodioNoDisponibleException e) {
+        LOG.error("Fallo la llamada a ms05 (transferencias): {}",
+            e.getCause() == null ? "" : e.getCause().getMessage());
+        ProblemDetail problema = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+        problema.setProperty(CODIGO, "CUSTODIO_NO_DISPONIBLE");
         return problema;
     }
 }

@@ -34,12 +34,12 @@ public interface Respuestas {
 
     /** {@code GET /fondos/movimientos/{id}}: el movimiento, su comisión y la PyG de una venta. */
     record DetalleMovimientoDto(MovimientoDto movimiento, BigDecimal valor, ComisionCobrada comision,
-            PygRealizada pygRealizada) {
+            PygRealizada pygRealizada, String transferencia) {
 
         public static DetalleMovimientoDto de(Detalle d) {
             BigDecimal valor = d.comision().map(ComisionCobrada::base).orElse(d.movimiento().monto().abs());
             return new DetalleMovimientoDto(MovimientoDto.de(d.movimiento()), valor, d.comision().orElse(null),
-                d.pyg().orElse(null));
+                d.pyg().orElse(null), d.transferencia());
         }
     }
 

@@ -6,13 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import co.edu.udistrital.accionesud.portafolio.PruebaConPostgres;
 import co.edu.udistrital.accionesud.portafolio.cotizaciones.Precios;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
+import co.edu.udistrital.accionesud.portafolio.custodio.CustodioDoble;
 import co.edu.udistrital.accionesud.portafolio.dominio.CuentaSaldo;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoInvalidoException;
 import co.edu.udistrital.accionesud.portafolio.eventos.EventoRecibido;
@@ -22,7 +23,6 @@ import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
 import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import co.edu.udistrital.accionesud.portafolio.servicio.LiquidacionServicio.Resultado;
 import co.edu.udistrital.accionesud.portafolio.web.UsuarioAutenticado;
-import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,12 +72,15 @@ class CompensacionFondosTest extends PruebaConPostgres {
     @MockitoBean
     private PasarelaPagos pagos;
 
+    @MockitoBean
+    private Custodio custodio;
+
     private UUID usuario;
 
     @BeforeEach
     void usuarioNuevo() {
         usuario = UUID.randomUUID();
-        when(pagos.reembolsar(any(), any(), any())).thenReturn(BigDecimal.ZERO);
+        CustodioDoble.todoLiquidado(custodio);
     }
 
     private MockHttpServletRequestBuilder comoInversionista(MockHttpServletRequestBuilder peticion) {

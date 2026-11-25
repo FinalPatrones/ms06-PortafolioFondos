@@ -45,10 +45,12 @@ public class FondosOtpControlador {
     @ApiResponse(responseCode = "400", description = "Operación o monto inválido (`errores` por campo)")
     @ApiResponse(responseCode = "401", description = "Sin token (inf01)")
     @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO (restringido o inactivo)")
-    @ApiResponse(responseCode = "409", description = "Supera el límite del custodio: `LIMITE_DIARIO` (USD 50.000 por "
-        + "día hábil) o `LIMITE_OPERACIONES` (una operación por día hábil y sentido); no se envía el código")
+    @ApiResponse(responseCode = "409", description = "No se envía el código: `LIMITE_DIARIO` (USD 50.000 por día "
+        + "hábil), `LIMITE_OPERACIONES` (una operación por día hábil y sentido), `FONDOS_INSUFICIENTES` o "
+        + "`FONDOS_EN_LIQUIDACION` (parte del saldo viene de depósitos que Alpaca aún no liquida)")
     @ApiResponse(responseCode = "429", description = "Antes de 60 s (Retry-After) o demasiados envíos")
-    @ApiResponse(responseCode = "503", description = "ms01 o ms08 no pudieron enviar el código")
+    @ApiResponse(responseCode = "503", description = "ms01 o ms08 no pudieron enviar el código, o ms05 no respondió "
+        + "(`CUSTODIO_NO_DISPONIBLE`)")
     @PostMapping("/otp")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public DesafioOtp solicitarCodigo(@Parameter(hidden = true) UsuarioAutenticado usuario,
@@ -59,7 +61,7 @@ public class FondosOtpControlador {
             throw new OperacionRechazadaException(OperacionRechazadaException.DEPOSITO_POR_STRIPE,
                 "Los depósitos se pagan con tarjeta en Stripe y no necesitan código");
         }
-        fondos.validarLimites(usuario.id(), solicitud.operacion(), solicitud.monto());
+        fondos.validarRetiro(usuario.id(), solicitud.monto());
         return segundoFactor.solicitar(usuario.id(), solicitud.operacion(), solicitud.monto());
     }
 
