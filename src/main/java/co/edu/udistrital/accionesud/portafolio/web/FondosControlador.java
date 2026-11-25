@@ -118,9 +118,10 @@ public class FondosControlador {
     }
 
     @Operation(summary = "Cuánto se puede retirar ya",
-        description = "retirable = disponible menos lo depositado que Alpaca aún no liquida (enLiquidacion). Ese "
-            + "dinero sí sirve para comprar; solo el retiro espera a que el custodio lo confirme.")
-    @ApiResponse(responseCode = "200", description = "disponible, retirable y enLiquidacion en USD")
+        description = "retirable = disponible, sin pasar del efectivo que Alpaca deja retirar (retiene los "
+            + "depósitos unos días). enLiquidacion = lo retenido, que sí sirve para comprar; liberaEn = cuándo "
+            + "termina la retención más próxima.")
+    @ApiResponse(responseCode = "200", description = "disponible, retirable, enLiquidacion y liberaEn")
     @ApiResponse(responseCode = "503", description = "CUSTODIO_NO_DISPONIBLE: ms05 no respondió")
     @GetMapping("/retiros/disponible")
     public FondosServicio.Retirable retirable(@Parameter(hidden = true) UsuarioAutenticado usuario) {
