@@ -1,7 +1,9 @@
 package co.edu.udistrital.accionesud.portafolio.custodio;
 
 import co.edu.udistrital.accionesud.portafolio.PropiedadesMs06;
+import java.math.BigDecimal;
 import java.net.URI;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -16,8 +18,9 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriBuilder;
 
 /**
- * {@link Custodio} con {@code GET /interno/transferencias} de ms05 (red backend). Es solo de
- * lectura y no lleva token: inf01 no publica /interno.
+ * {@link Custodio} con {@code GET /interno/cuentas/{id}/retirable} y {@code GET
+ * /interno/transferencias} de ms05 (red backend). Solo lectura y sin token: inf01 no publica
+ * /interno.
  */
 @Component
 public class Ms05Transferencias implements Custodio {
@@ -41,6 +44,20 @@ public class Ms05Transferencias implements Custodio {
         fabrica.setConnectTimeout(propiedades.ms05().timeout());
         fabrica.setReadTimeout(propiedades.ms05().timeout());
         return constructor.baseUrl(propiedades.ms05().url()).requestFactory(fabrica).build();
+    }
+
+    @Override
+    public RetirableCustodio retirable(UUID usuarioId) {
+        Retirable r;
+        try {
+            r = cliente.get().uri("/interno/cuentas/{id}/retirable", usuarioId).retrieve().body(Retirable.class);
+        } catch (RestClientException e) {
+            throw new CustodioNoDisponibleException(MENSAJE_FALLA, e);
+        }
+        if (r == null) {
+            throw new CustodioNoDisponibleException(MENSAJE_FALLA, new IllegalStateException("ms05 no respondió"));
+        }
+        return new RetirableCustodio(r.cashWithdrawable(), r.liberaEn());
     }
 
     @Override
@@ -68,6 +85,10 @@ public class Ms05Transferencias implements Custodio {
             ruta = ruta.queryParam("movimiento_id", id);
         }
         return ruta.build();
+    }
+
+    /** Lo retirable según ms05. */
+    record Retirable(BigDecimal cashWithdrawable, Instant liberaEn) {
     }
 
     /** Cuerpo de ms05. */

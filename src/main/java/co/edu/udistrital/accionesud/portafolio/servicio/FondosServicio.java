@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.portafolio.servicio;
 
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.EstadoTransferencia;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.RetirableCustodio;
 import co.edu.udistrital.accionesud.portafolio.custodio.CustodioNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.dominio.ComisionCobrada;
 import co.edu.udistrital.accionesud.portafolio.dominio.CuentaSaldo;
@@ -49,12 +50,10 @@ public class FondosServicio {
 
     private static final int TAMANO_MAXIMO = 100;
     /**
-     * Depósitos que se revisan contra el custodio: los de estos días. Uno más viejo ya se
-     * liquidó (Alpaca tarda de minutos a un par de días hábiles) o se rechazó y se revirtió.
+     * Un depósito o retiro más reciente que esto sin registro en ms05 va en camino (PENDIENTE);
+     * uno más viejo es anterior a ms05 y no tiene estado.
      */
-    static final Duration VENTANA_LIQUIDACION = Duration.ofDays(10);
-    /** ms05 acepta hasta 50 movimientos por consulta. */
-    private static final int MAX_DEPOSITOS = 50;
+    static final Duration VENTANA_TRANSFERENCIA = Duration.ofDays(10);
 
     private final LibroContable libro;
     private final LecturasDb02 lecturas;
@@ -128,31 +127,22 @@ public class FondosServicio {
     }
 
     /**
-     * Cuánto se puede retirar ya: el saldo disponible menos lo depositado que Alpaca aún no
-     * liquida (Alpaca rechazaría la transferencia de salida de ese dinero). El saldo sí sirve
-     * para comprar de inmediato; solo el retiro espera.
+     * Cuánto se puede retirar ya: el saldo disponible, sin pasar del efectivo que Alpaca deja
+     * retirar. Alpaca retiene los depósitos ACH unos días aunque estén completos (en ese tiempo
+     * sirven para comprar, pero rechaza la transferencia de salida). {@code liberaEn} es cuándo
+     * termina la retención más próxima.
      *
-     * @throws CustodioNoDisponibleException si ms05 no responde
+     * @throws CustodioNoDisponibleException si ms05 o Alpaca no responden
      */
     public Retirable retirable(UUID usuarioId) {
         BigDecimal disponible = saldo(usuarioId).disponible();
-        List<Movimiento> depositos = libro.movimientosDesde(usuarioId, TipoMovimiento.DEPOSITO,
-            reloj.instant().minus(VENTANA_LIQUIDACION), MAX_DEPOSITOS);
-        BigDecimal enLiquidacion = BigDecimal.ZERO;
-        if (!depositos.isEmpty()) {
-            Map<UUID, EstadoTransferencia> estados = custodio.estados(depositos.stream().map(Movimiento::id).toList());
-            for (Movimiento d : depositos) {
-                EstadoTransferencia e = estados.get(d.id());
-                // Sin registro en ms05 (el evento va en camino): aún no está liquidado. Uno
-                // rechazado ya se revirtió (o se revertirá) en el saldo: no se cuenta.
-                if (e == null || !(e.liquidada() || e.rechazada())) {
-                    enLiquidacion = enLiquidacion.add(d.monto());
-                }
-            }
-        }
-        BigDecimal pendiente = Montos.dinero(enLiquidacion.min(disponible.max(BigDecimal.ZERO)));
-        return new Retirable(disponible, Montos.dinero(disponible.subtract(pendiente).max(BigDecimal.ZERO)),
-            pendiente);
+        BigDecimal positivo = disponible.max(BigDecimal.ZERO);
+        RetirableCustodio custodiado = custodio.retirable(usuarioId);
+        BigDecimal retirable = custodiado.efectivo() == null ? positivo
+            : positivo.min(custodiado.efectivo().max(BigDecimal.ZERO));
+        BigDecimal retenido = positivo.subtract(retirable);
+        return new Retirable(disponible, Montos.dinero(retirable), Montos.dinero(retenido),
+            retenido.signum() > 0 ? custodiado.liberaEn() : null);
     }
 
     /**
@@ -166,9 +156,9 @@ public class FondosServicio {
         Retirable r = retirable(usuarioId);
         if (valor.compareTo(r.retirable()) > 0) {
             throw new OperacionRechazadaException(OperacionRechazadaException.FONDOS_EN_LIQUIDACION,
-                "Puede retirar hasta USD " + r.retirable().toPlainString() + " por ahora: USD "
-                    + r.enLiquidacion().toPlainString() + " de sus depósitos recientes aún se están confirmando "
-                    + "con el bróker. Inténtelo más tarde.");
+                "Por ahora puede retirar hasta USD " + r.retirable().toPlainString() + ". USD "
+                    + r.enLiquidacion().toPlainString() + " de su saldo permanecen en retención por el custodio "
+                    + "mientras se compensan sus depósitos recientes.");
         }
     }
 
@@ -189,7 +179,7 @@ public class FondosServicio {
             return null;
         }
         // Reciente y ms05 aún no lo registró: va en camino. Uno viejo es anterior a ms05.
-        return m.ocurridoEn().isAfter(reloj.instant().minus(VENTANA_LIQUIDACION)) ? EstadoTransferencia.PENDIENTE
+        return m.ocurridoEn().isAfter(reloj.instant().minus(VENTANA_TRANSFERENCIA)) ? EstadoTransferencia.PENDIENTE
             : null;
     }
 
@@ -326,10 +316,11 @@ public class FondosServicio {
     }
 
     /**
-     * Lo que se puede retirar ya ({@code retirable}) y lo que espera a que Alpaca liquide los
-     * depósitos recientes ({@code enLiquidacion}).
+     * Lo que se puede retirar ya ({@code retirable}), lo que el custodio aún retiene
+     * ({@code enLiquidacion}) y cuándo se libera la retención más próxima ({@code liberaEn}).
      */
-    public record Retirable(BigDecimal disponible, BigDecimal retirable, BigDecimal enLiquidacion) {
+    public record Retirable(BigDecimal disponible, BigDecimal retirable, BigDecimal enLiquidacion,
+            Instant liberaEn) {
     }
 
     /**

@@ -5,11 +5,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +18,7 @@ import co.edu.udistrital.accionesud.portafolio.PruebaConPostgres;
 import co.edu.udistrital.accionesud.portafolio.cotizaciones.Precios;
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio;
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.EstadoTransferencia;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.RetirableCustodio;
 import co.edu.udistrital.accionesud.portafolio.custodio.CustodioDoble;
 import co.edu.udistrital.accionesud.portafolio.custodio.CustodioNoDisponibleException;
 import co.edu.udistrital.accionesud.portafolio.dominio.CuentaSaldo;
@@ -130,6 +130,13 @@ class RetirosTransferenciaTest extends PruebaConPostgres {
 
     private void custodioCaido() {
         doThrow(new CustodioNoDisponibleException("caído", null)).when(custodio).estados(any());
+        doThrow(new CustodioNoDisponibleException("caído", null)).when(custodio).retirable(any());
+    }
+
+    /** Alpaca deja retirar {@code efectivo} (null: no lo informa) y libera la retención en {@code libera}. */
+    private void alpacaDejaRetirar(String efectivo, Instant libera) {
+        doReturn(new RetirableCustodio(efectivo == null ? null : new BigDecimal(efectivo), libera))
+            .when(custodio).retirable(usuario);
     }
 
     /**
@@ -169,15 +176,17 @@ class RetirosTransferenciaTest extends PruebaConPostgres {
     }
 
     @Test
-    void loDepositadoQueAlpacaAunNoLiquidaNoSePuedeRetirar() throws Exception {
-        UUID viejo = antiguo(TipoMovimiento.DEPOSITO, "100", 3);
-        UUID reciente = depositar("50");
-        custodioResponde(Map.of(viejo, EstadoTransferencia.COMPLETADA, reciente, "ENVIADA"));
+    void loQueAlpacaRetieneNoSePuedeRetirarYSeSabeCuandoSeLibera() throws Exception {
+        antiguo(TipoMovimiento.DEPOSITO, "100", 3);
+        depositar("50");
+        Instant libera = Instant.parse("2026-11-25T14:30:00Z");
+        alpacaDejaRetirar("100", libera);
 
         disponible().andExpect(status().isOk())
             .andExpect(jsonPath("$.disponible").value(150.00))
             .andExpect(jsonPath("$.retirable").value(100.00))
-            .andExpect(jsonPath("$.enLiquidacion").value(50.00));
+            .andExpect(jsonPath("$.enLiquidacion").value(50.00))
+            .andExpect(jsonPath("$.liberaEn").value("2026-11-25T14:30:00Z"));
 
         pedirCodigo("120").andExpect(status().isConflict())
             .andExpect(jsonPath("$.codigo").value("FONDOS_EN_LIQUIDACION"));
@@ -192,22 +201,16 @@ class RetirosTransferenciaTest extends PruebaConPostgres {
     }
 
     @Test
-    void unDepositoQueMs05AunNoRegistraSigueEnLiquidacionYUnoRechazadoNoCuenta() throws Exception {
-        UUID rechazado = depositar("30");
-        custodioResponde(Map.of(rechazado, EstadoTransferencia.RECHAZADA));
-        disponible().andExpect(jsonPath("$.enLiquidacion").value(0)).andExpect(jsonPath("$.retirable").value(30.00));
+    void loRetirableNoPasaDelSaldoNiDeLoQueAlpacaDeja() throws Exception {
+        depositar("100");
+        // Alpaca tiene más efectivo (otras operaciones): manda el saldo de la app.
+        alpacaDejaRetirar("1000", null);
+        disponible().andExpect(jsonPath("$.retirable").value(100.00))
+            .andExpect(jsonPath("$.enLiquidacion").value(0))
+            .andExpect(jsonPath("$.liberaEn").doesNotExist());
 
-        usuario = UUID.randomUUID();
-        depositar("80");
-        custodioResponde(Map.of());
-        disponible().andExpect(jsonPath("$.retirable").value(0)).andExpect(jsonPath("$.enLiquidacion").value(80.00));
-    }
-
-    @Test
-    void loEnLiquidacionNoPasaDelSaldoQueQuedaTrasComprar() throws Exception {
-        UUID deposito = depositar("100");
-        custodioResponde(Map.of(deposito, EstadoTransferencia.PENDIENTE));
-        // El usuario usó el dinero (p. ej. compró): le quedan 20 y nada es retirable aún.
+        // Todo retenido y el usuario ya usó parte del dinero: lo retenido no pasa del saldo.
+        alpacaDejaRetirar("0", Instant.parse("2026-11-30T14:30:00Z"));
         jdbc.sql("UPDATE cuenta_saldo SET disponible = 20 WHERE usuario_id = :u").param("u", usuario).update();
         disponible().andExpect(jsonPath("$.disponible").value(20))
             .andExpect(jsonPath("$.retirable").value(0))
@@ -215,11 +218,11 @@ class RetirosTransferenciaTest extends PruebaConPostgres {
     }
 
     @Test
-    void sinDepositosRecientesNoSeConsultaAMs05() throws Exception {
-        antiguo(TipoMovimiento.DEPOSITO, "100", 11);
-        reset(custodio);
+    void siElBrokerNoInformaLoRetirableNoSeLimita() throws Exception {
+        depositar("100");
+        alpacaDejaRetirar(null, null);
         disponible().andExpect(jsonPath("$.retirable").value(100.00));
-        verifyNoInteractions(custodio);
+        retirar("100").andExpect(status().isCreated());
     }
 
     @Test

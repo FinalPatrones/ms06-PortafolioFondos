@@ -157,18 +157,6 @@ public class LibroContable {
             .query((rs, n) -> new FondosDelDia(rs.getInt("n"), rs.getBigDecimal("total"))).single();
     }
 
-    /**
-     * Movimientos de un tipo desde {@code desde}, del más nuevo al más viejo (como mucho
-     * {@code limite}). Del primario: un depósito recién acreditado tiene que contar.
-     */
-    public List<Movimiento> movimientosDesde(UUID usuarioId, TipoMovimiento tipo, Instant desde, int limite) {
-        return jdbc.sql("""
-            SELECT * FROM movimiento WHERE usuario_id = :usuario AND tipo = :tipo AND ocurrido_en >= :desde
-            ORDER BY ocurrido_en DESC LIMIT :limite""")
-            .param(USUARIO, usuarioId).param("tipo", tipo.name()).param("desde", fecha(desde))
-            .param("limite", limite).query((rs, n) -> movimientoDe(rs)).list();
-    }
-
     /** Cuántos movimientos y por cuánto (valor absoluto). */
     public record FondosDelDia(int cantidad, BigDecimal total) {
     }

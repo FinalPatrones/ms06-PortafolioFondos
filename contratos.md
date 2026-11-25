@@ -19,7 +19,7 @@
 | GET | `/fondos/depositos/{id}` | JWT | **25-nov:** estado del depósito en Stripe (`pendiente`, `pagado`, `fallido`, `vencido`, `rechazado`), `motivoFallo` y `acreditado`. |
 | POST | `/fondos/depositos` | JWT | **25-nov:** 410 `DEPOSITO_POR_STRIPE` (antes: depósito con código). |
 | POST | `/fondos/retiros` | JWT · inversionista ACTIVO | Retiro con código e `Idempotency-Key`; sale completo por transferencia del custodio. **25-nov:** solo de lo ya liquidado en Alpaca: 409 `FONDOS_EN_LIQUIDACION` si se pide más; 503 `CUSTODIO_NO_DISPONIBLE` si ms05 no responde (no se descuenta nada). `POST /fondos/otp` valida lo mismo antes de enviar el código. |
-| GET | `/fondos/retiros/disponible` | JWT | **25-nov:** `{disponible, retirable, enLiquidacion}`: lo depositado que Alpaca aún no liquida no se puede retirar. 503 si ms05 no responde. |
+| GET | `/fondos/retiros/disponible` | JWT | **25-nov:** `{disponible, retirable, enLiquidacion, liberaEn}`: `retirable` no pasa del efectivo que Alpaca deja retirar (retiene los depósitos unos días); `liberaEn`, cuándo termina la retención más próxima. 503 si ms05 no responde. |
 | GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros `tipo`, `ticker` (19-nov, desglose de compras de una posición), `desde`, `hasta`, `pagina` y `tamano`. |
 | GET | `/fondos/movimientos/{id}` | JWT | Desglose: valor, comisión de Acciones UD y comisión del comisionista. |
 | GET | `/pyg?desde=&hasta=` | JWT | Ganancias y pérdidas en el periodo. |
@@ -64,7 +64,7 @@ Antes de enviar el código (`POST /fondos/otp`) y al confirmar, ms06 rechaza con
 |---|---|---|
 | ms01 | `POST /interno/usuarios/{id}/otp` y `…/otp/verificar` | Código de un solo uso de depósitos y retiros (`MS01_URL`, por defecto `http://ms01:8080`). |
 | ms05 | `/interno/transferencias` (AUD-194) | Fondeo en el sandbox de Alpaca (pendiente). |
-| ms05 | `GET /interno/transferencias?movimiento_id=…` | **25-nov:** estado en Alpaca de los depósitos recientes (lo retirable) y de un depósito o retiro (detalle). Sin token (`MS05_URL`, por defecto `http://ms05:8000`). |
+| ms05 | `GET /interno/cuentas/{id}/retirable`, `GET /interno/transferencias?movimiento_id=…` | **25-nov:** lo que Alpaca deja retirar y su fecha de liberación; estado de un depósito o retiro (detalle). Sin token (`MS05_URL`, por defecto `http://ms05:8000`). |
 | ms11 | `/interno/pagos/depositos`, `/depositos/{id}`, `/depositos/{id}/devolucion` | **25-nov:** depósitos con Stripe Checkout (`MS11_URL`, por defecto `http://ms11:3000`). Los retiros ya no pasan por ms11. Si el custodio rechaza un depósito por Stripe (`TransferenciaRechazada`), además del reverso se pide a ms11 devolver el pago. |
 
 ## Eventos publicados (RabbitMQ, con outbox)

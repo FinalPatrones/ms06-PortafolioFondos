@@ -1,16 +1,24 @@
 package co.edu.udistrital.accionesud.portafolio.custodio;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Puerto hacia el custodio (Alpaca, a través de ms05): en qué va la transferencia de cada
- * depósito o retiro. Un depósito que Alpaca aún no liquida no se puede retirar (Alpaca
- * rechazaría la transferencia de salida).
+ * Puerto hacia el custodio (Alpaca, a través de ms05): cuánto deja retirar y en qué va la
+ * transferencia de cada depósito o retiro. Alpaca retiene los depósitos ACH unos días aunque
+ * estén completos; en ese tiempo rechaza (403) las transferencias de salida.
  */
-@FunctionalInterface
 public interface Custodio {
+
+    /**
+     * Efectivo que Alpaca deja retirar ya al usuario y cuándo se libera su retención más próxima.
+     *
+     * @throws CustodioNoDisponibleException si ms05 o Alpaca no responden
+     */
+    RetirableCustodio retirable(UUID usuarioId);
 
     /**
      * Estado de las transferencias de los movimientos dados. Los que ms05 aún no registró no
@@ -19,6 +27,13 @@ public interface Custodio {
      * @throws CustodioNoDisponibleException si ms05 no responde
      */
     Map<UUID, EstadoTransferencia> estados(Collection<UUID> movimientoIds);
+
+    /**
+     * Lo retirable según Alpaca: {@code efectivo} es null si el broker no lo informa (simulado,
+     * sin límite); {@code liberaEn} es null si no hay depósitos retenidos.
+     */
+    record RetirableCustodio(BigDecimal efectivo, Instant liberaEn) {
+    }
 
     /** Transferencia en el custodio: PENDIENTE, ENVIADA, COMPLETADA o RECHAZADA. */
     record EstadoTransferencia(UUID movimientoId, String estado) {

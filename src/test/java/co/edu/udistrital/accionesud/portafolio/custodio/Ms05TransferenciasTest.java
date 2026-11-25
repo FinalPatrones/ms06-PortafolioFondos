@@ -12,6 +12,7 @@ import co.edu.udistrital.accionesud.portafolio.PropiedadesMs06;
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.EstadoTransferencia;
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -54,6 +55,26 @@ class Ms05TransferenciasTest {
         assertThat(estados.get(DEPOSITO).liquidada()).isFalse();
         assertThat(estados.get(RETIRO).liquidada()).isTrue();
         ms05.verify();
+    }
+
+    @Test
+    void preguntaCuantoDejaRetirarAlpaca() {
+        UUID usuario = UUID.randomUUID();
+        String url = BASE + "/interno/cuentas/" + usuario + "/retirable";
+        ms05.expect(requestTo(url)).andRespond(withSuccess(
+            "{\"cashWithdrawable\":\"0\",\"liberaEn\":\"2026-11-25T14:30:00+00:00\"}", MediaType.APPLICATION_JSON));
+        Custodio.RetirableCustodio r = custodio.retirable(usuario);
+        assertThat(r.efectivo()).isEqualByComparingTo("0");
+        assertThat(r.liberaEn()).isEqualTo(Instant.parse("2026-11-25T14:30:00Z"));
+
+        ms05.reset();
+        ms05.expect(requestTo(url)).andRespond(withSuccess(
+            "{\"cashWithdrawable\":null,\"liberaEn\":null}", MediaType.APPLICATION_JSON));
+        assertThat(custodio.retirable(usuario).efectivo()).isNull();
+
+        ms05.reset();
+        ms05.expect(requestTo(url)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        assertThatThrownBy(() -> custodio.retirable(usuario)).isInstanceOf(CustodioNoDisponibleException.class);
     }
 
     @Test

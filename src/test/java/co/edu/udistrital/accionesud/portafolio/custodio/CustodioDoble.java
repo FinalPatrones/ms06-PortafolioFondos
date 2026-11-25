@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.EstadoTransferencia;
+import co.edu.udistrital.accionesud.portafolio.custodio.Custodio.RetirableCustodio;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -15,8 +16,9 @@ public final class CustodioDoble {
     private CustodioDoble() {
     }
 
-    /** Todo lo consultado ya está liquidado en Alpaca: los retiros no esperan. */
+    /** Alpaca no retiene nada y todo está liquidado: los retiros no esperan. */
     public static void todoLiquidado(Custodio custodio) {
+        when(custodio.retirable(any())).thenReturn(new RetirableCustodio(null, null));
         todoEn(custodio, EstadoTransferencia.COMPLETADA);
     }
 
