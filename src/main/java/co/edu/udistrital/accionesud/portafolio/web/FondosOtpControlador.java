@@ -1,7 +1,9 @@
 package co.edu.udistrital.accionesud.portafolio.web;
 
 import co.edu.udistrital.accionesud.portafolio.config.OpenApiConfig;
+import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
 import co.edu.udistrital.accionesud.portafolio.otp.DesafioOtp;
+import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
 import co.edu.udistrital.accionesud.portafolio.servicio.FondosServicio;
@@ -52,6 +54,11 @@ public class FondosOtpControlador {
     public DesafioOtp solicitarCodigo(@Parameter(hidden = true) UsuarioAutenticado usuario,
             @Valid @RequestBody SolicitudOtpFondosDto solicitud) {
         exigirQuePuedaMoverFondos(usuario);
+        if (solicitud.operacion() == OperacionFondos.DEPOSITO) {
+            // Los depósitos se pagan con tarjeta en Stripe (que verifica al titular): no llevan código.
+            throw new OperacionRechazadaException(OperacionRechazadaException.DEPOSITO_POR_STRIPE,
+                "Los depósitos se pagan con tarjeta en Stripe y no necesitan código");
+        }
         fondos.validarLimites(usuario.id(), solicitud.operacion(), solicitud.monto());
         return segundoFactor.solicitar(usuario.id(), solicitud.operacion(), solicitud.monto());
     }

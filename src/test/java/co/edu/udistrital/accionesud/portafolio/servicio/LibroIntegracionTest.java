@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -28,6 +27,7 @@ import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.OtpRechazadoException;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import co.edu.udistrital.accionesud.portafolio.servicio.LiquidacionServicio.Resultado;
 import co.edu.udistrital.accionesud.portafolio.web.UsuarioAutenticado;
 import java.math.BigDecimal;
@@ -77,11 +77,15 @@ class LibroIntegracionTest extends PruebaConPostgres {
     @MockitoBean
     private Precios precios;
 
+    @MockitoBean
+    private PasarelaPagos pagos;
+
     private UUID usuario;
 
     @BeforeEach
     void usuarioNuevo() {
         usuario = UUID.randomUUID();
+        when(pagos.reembolsar(any(), any(), any())).thenReturn(BigDecimal.ZERO);
     }
 
     // ------------------------------------------------------------------ ayudas
@@ -92,9 +96,11 @@ class LibroIntegracionTest extends PruebaConPostgres {
             .header(UsuarioAutenticado.CABECERA_ESTADO, "ACTIVO");
     }
 
+    /** Depósito confirmado por Stripe (ms11 llama a /interno/fondos/depositos). */
     private void depositar(String monto) throws Exception {
-        mvc.perform(comoInversionista(post("/fondos/depositos")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"monto\":" + monto + ",\"codigo\":\"123456\"}"))
+        mvc.perform(post("/interno/fondos/depositos").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"depositoId\":\"" + UUID.randomUUID() + "\",\"usuarioId\":\"" + usuario
+                    + "\",\"monto\":" + monto + "}"))
             .andExpect(status().isCreated());
     }
 
@@ -153,7 +159,7 @@ class LibroIntegracionTest extends PruebaConPostgres {
     // ------------------------------------------------------------------ depósitos y retiros
 
     @Test
-    void depositaConCodigoYPublicaLosEventos() throws Exception {
+    void unDepositoDeStripeSeAcreditaYPublicaLosEventos() throws Exception {
         depositar("1000.00");
 
         mvc.perform(comoInversionista(get("/fondos/saldo")))
@@ -161,32 +167,34 @@ class LibroIntegracionTest extends PruebaConPostgres {
             .andExpect(jsonPath("$.disponible").value(1000.00))
             .andExpect(jsonPath("$.reservado").value(0))
             .andExpect(jsonPath("$.total").value(1000.00));
-        verify(segundoFactor).verificar(usuario, OperacionFondos.DEPOSITO, new BigDecimal("1000.00"), "123456");
+        verify(segundoFactor, never()).verificar(any(), any(), any(), anyString());
         assertThat(eventosPublicados()).containsExactly("FondosDepositados", "SaldoActualizado");
     }
 
     @Test
-    void conLaMismaClaveUnReintentoDevuelveElMismoDepositoSinPedirOtroCodigo() throws Exception {
-        for (int i = 0; i < 2; i++) {
-            mvc.perform(comoInversionista(post("/fondos/depositos")).header("Idempotency-Key", "dep-1")
-                    .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":50,\"codigo\":\"123456\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.tipo").value("DEPOSITO"));
-        }
-        verify(segundoFactor, times(1)).verificar(any(), any(), any(), anyString());
+    void elMismoDepositoDeStripeNoSeAcreditaDosVeces() throws Exception {
+        String cuerpo = "{\"depositoId\":\"" + UUID.randomUUID() + "\",\"usuarioId\":\"" + usuario
+            + "\",\"monto\":50}";
+        mvc.perform(post("/interno/fondos/depositos").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.tipo").value("DEPOSITO"));
+        mvc.perform(post("/interno/fondos/depositos").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+            .andExpect(status().isOk());
         assertThat(saldo().disponible()).isEqualByComparingTo("50");
     }
 
     @Test
     void unCodigoIncorrectoNoMueveElSaldo() throws Exception {
+        depositar("100");
         doThrow(new OtpRechazadoException(HttpStatus.UNAUTHORIZED, "Código incorrecto", 2, null))
             .when(segundoFactor).verificar(any(), any(), any(), anyString());
 
-        mvc.perform(comoInversionista(post("/fondos/depositos")).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(comoInversionista(post("/fondos/retiros")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"monto\":50,\"codigo\":\"000000\"}"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.intentosRestantes").value(2));
-        assertThat(libro.cuenta(usuario)).isEmpty();
+        assertThat(saldo().disponible()).isEqualByComparingTo("100");
+        verify(pagos, never()).reembolsar(any(), any(), any());
     }
 
     @Test
@@ -209,10 +217,10 @@ class LibroIntegracionTest extends PruebaConPostgres {
 
     @Test
     void unRestringidoNoMueveFondosYSinCabecerasNoHayUsuario() throws Exception {
-        mvc.perform(post("/fondos/depositos").header(UsuarioAutenticado.CABECERA_ID, usuario.toString())
+        mvc.perform(post("/fondos/depositos/checkout").header(UsuarioAutenticado.CABECERA_ID, usuario.toString())
                 .header(UsuarioAutenticado.CABECERA_ROLES, "INVERSIONISTA")
                 .header(UsuarioAutenticado.CABECERA_ESTADO, "OPERACIONES_RESTRINGIDAS")
-                .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":50,\"codigo\":\"123456\"}"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"monto\":50}"))
             .andExpect(status().isForbidden());
         mvc.perform(get("/fondos/saldo")).andExpect(status().isUnauthorized());
     }

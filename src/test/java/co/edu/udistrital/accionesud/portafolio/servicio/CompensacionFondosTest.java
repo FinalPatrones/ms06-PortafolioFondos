@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -18,8 +19,10 @@ import co.edu.udistrital.accionesud.portafolio.eventos.EventoRecibido;
 import co.edu.udistrital.accionesud.portafolio.libro.LibroContable;
 import co.edu.udistrital.accionesud.portafolio.otp.OperacionFondos;
 import co.edu.udistrital.accionesud.portafolio.otp.SegundoFactor;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos;
 import co.edu.udistrital.accionesud.portafolio.servicio.LiquidacionServicio.Resultado;
 import co.edu.udistrital.accionesud.portafolio.web.UsuarioAutenticado;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,11 +69,15 @@ class CompensacionFondosTest extends PruebaConPostgres {
     @MockitoBean
     private Precios precios;
 
+    @MockitoBean
+    private PasarelaPagos pagos;
+
     private UUID usuario;
 
     @BeforeEach
     void usuarioNuevo() {
         usuario = UUID.randomUUID();
+        when(pagos.reembolsar(any(), any(), any())).thenReturn(BigDecimal.ZERO);
     }
 
     private MockHttpServletRequestBuilder comoInversionista(MockHttpServletRequestBuilder peticion) {
@@ -79,7 +86,13 @@ class CompensacionFondosTest extends PruebaConPostgres {
             .header(UsuarioAutenticado.CABECERA_ESTADO, "ACTIVO");
     }
 
+    /** Los depósitos llegan confirmados por Stripe (ms11); los retiros, con el código. */
     private ResultActions mover(String ruta, String monto) throws Exception {
+        if ("/fondos/depositos".equals(ruta)) {
+            return mvc.perform(post("/interno/fondos/depositos").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"depositoId\":\"" + UUID.randomUUID() + "\",\"usuarioId\":\"" + usuario
+                    + "\",\"monto\":" + monto + "}"));
+        }
         return mvc.perform(comoInversionista(post(ruta)).contentType(MediaType.APPLICATION_JSON)
             .content("{\"monto\":" + monto + ",\"codigo\":\"123456\"}"));
     }
@@ -166,7 +179,7 @@ class CompensacionFondosTest extends PruebaConPostgres {
     }
 
     @Test
-    void unSegundoDepositoElMismoDiaHabilSeRechazaSinPedirElCodigo() throws Exception {
+    void unSegundoDepositoElMismoDiaHabilNoSeAcredita() throws Exception {
         mover("/fondos/depositos", "100").andExpect(status().isCreated());
 
         mover("/fondos/depositos", "100")
@@ -178,7 +191,7 @@ class CompensacionFondosTest extends PruebaConPostgres {
     }
 
     @Test
-    void unDepositoPorEncimaDelLimiteDiarioSeRechazaSinPedirElCodigo() throws Exception {
+    void unDepositoPorEncimaDelLimiteDiarioNoSeAcredita() throws Exception {
         mover("/fondos/depositos", "1000000")
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.codigo").value("LIMITE_DIARIO"))
@@ -192,7 +205,7 @@ class CompensacionFondosTest extends PruebaConPostgres {
     @Test
     void niSiquieraEnviaElCodigoSiLaOperacionSuperaElLimite() throws Exception {
         mvc.perform(comoInversionista(post("/fondos/otp")).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"operacion\":\"DEPOSITO\",\"monto\":60000}"))
+                .content("{\"operacion\":\"RETIRO\",\"monto\":60000}"))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.codigo").value("LIMITE_DIARIO"));
         verify(segundoFactor, never()).solicitar(any(), any(), any());

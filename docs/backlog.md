@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 25-nov · **Depósitos y retiros con Stripe (ms11):** `POST /fondos/depositos/checkout`, `GET /fondos/depositos/{id}`, `GET /fondos/retiros/reembolsable`; acreditación idempotente `POST /interno/fondos/depositos` (409 `LIMITE_*` → ms11 devuelve el pago) y reversos `POST /interno/fondos/reversos`; retiro con reembolso a la tarjeta (`aTarjeta`/`porTransferencia`, rollback si Stripe lo rechaza); el depósito con código y su OTP responden 410 `DEPOSITO_POR_STRIPE`; un depósito por Stripe rechazado por el custodio se devuelve a la tarjeta. Puerto `PasarelaPagos` con `Ms11Pagos`. Rama `feat/ms06/fondos/depositos-stripe`. Apunte `2026-11-25-depositos-stripe.md`.
 - [x] 19-nov · Filtro `ticker` en `GET /fondos/movimientos` para el desglose de compras del portafolio. Rama `feat/ms06/fondos/filtro-ticker-movimientos`.
 - [x] 19-nov · `GET /interno/comisiones/ordenes` con la comisión real por orden y su reparto, para ms12. Rama `feat/ms06/comisiones/consulta-por-orden`.
 

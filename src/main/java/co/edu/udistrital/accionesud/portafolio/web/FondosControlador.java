@@ -2,6 +2,7 @@ package co.edu.udistrital.accionesud.portafolio.web;
 
 import co.edu.udistrital.accionesud.portafolio.config.OpenApiConfig;
 import co.edu.udistrital.accionesud.portafolio.dominio.Movimiento.TipoMovimiento;
+import co.edu.udistrital.accionesud.portafolio.pagos.PasarelaPagos.CheckoutDeposito;
 import co.edu.udistrital.accionesud.portafolio.servicio.FondosServicio;
 import co.edu.udistrital.accionesud.portafolio.web.Respuestas.DetalleMovimientoDto;
 import co.edu.udistrital.accionesud.portafolio.web.Respuestas.MovimientoDto;
@@ -20,7 +21,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,35 +81,95 @@ public class FondosControlador {
         return DetalleMovimientoDto.de(fondos.detalle(usuario.id(), id));
     }
 
-    @Operation(summary = "Deposita fondos con el código de verificación (CU-22)",
-        description = "Primero POST /fondos/otp con la operación DEPOSITO y el mismo monto. Con la cabecera "
-            + "Idempotency-Key un reintento devuelve el mismo movimiento sin pedir otro código.")
-    @ApiResponse(responseCode = "201", description = "Depósito registrado")
-    @ApiResponse(responseCode = "400", description = "Monto o código inválidos")
-    @ApiResponse(responseCode = "401", description = "Código incorrecto (intentosRestantes) o vencido")
-    @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO")
-    @ApiResponse(responseCode = "429", description = "Intentos agotados")
-    @ApiResponse(responseCode = "503", description = "ms01 no pudo validar el código")
+    @Operation(summary = "Ya no se usa: los depósitos se pagan con Stripe (POST /fondos/depositos/checkout)")
+    @ApiResponse(responseCode = "410", description = "DEPOSITO_POR_STRIPE")
     @PostMapping("/depositos")
     @ResponseStatus(HttpStatus.CREATED)
     public MovimientoDto depositar(@Parameter(hidden = true) UsuarioAutenticado usuario,
-            @RequestHeader(name = CLAVE, required = false) String clave, @Valid @RequestBody OperacionDto cuerpo) {
+            @RequestHeader(name = CLAVE, required = false) String clave, @RequestBody(required = false) Object cuerpo) {
+        return MovimientoDto.de(fondos.depositar(usuario.id(), null, null, clave));
+    }
+
+    @Operation(summary = "Abre el pago de un depósito en Stripe Checkout",
+        description = "Valida que sea un inversionista ACTIVO y los límites del custodio, y devuelve la URL de "
+            + "Stripe. El saldo se acredita cuando Stripe confirma el pago (webhook en ms11).")
+    @ApiResponse(responseCode = "201", description = "depositoId y url de Stripe Checkout")
+    @ApiResponse(responseCode = "400", description = "Monto inválido")
+    @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO")
+    @ApiResponse(responseCode = "409", description = "LIMITE_DIARIO o LIMITE_OPERACIONES del custodio")
+    @ApiResponse(responseCode = "503", description = "PAGOS_NO_DISPONIBLES: ms11 o Stripe no responden")
+    @PostMapping("/depositos/checkout")
+    @ResponseStatus(HttpStatus.CREATED)
+    public CheckoutDeposito checkoutDeposito(@Parameter(hidden = true) UsuarioAutenticado usuario,
+            @Valid @RequestBody MontoDto cuerpo) {
         FondosOtpControlador.exigirQuePuedaMoverFondos(usuario);
-        return MovimientoDto.de(fondos.depositar(usuario.id(), cuerpo.monto(), cuerpo.codigo(), clave));
+        return fondos.checkoutDeposito(usuario.id(), cuerpo.monto());
+    }
+
+    @Operation(summary = "Estado de un depósito por Stripe (pantalla de regreso)",
+        description = "estado de Stripe (pendiente, pagado, fallido, vencido o rechazado), motivoFallo "
+            + "(card_declined, insufficient_funds…) y si ya está acreditado en el saldo.")
+    @ApiResponse(responseCode = "200", description = "Estado del depósito")
+    @ApiResponse(responseCode = "404", description = "No existe o es de otro usuario")
+    @GetMapping("/depositos/{id}")
+    public EstadoDepositoDto estadoDeposito(@Parameter(hidden = true) UsuarioAutenticado usuario,
+            @PathVariable UUID id) {
+        return EstadoDepositoDto.de(fondos.estadoDeposito(usuario.id(), id));
+    }
+
+    @Operation(summary = "Cuánto de un retiro puede volver a la tarjeta",
+        description = "Lo depositado por Stripe que aún no se ha devuelto. null si la pasarela no responde.")
+    @ApiResponse(responseCode = "200", description = "reembolsableTarjeta en USD")
+    @GetMapping("/retiros/reembolsable")
+    public Map<String, BigDecimal> reembolsable(@Parameter(hidden = true) UsuarioAutenticado usuario) {
+        Map<String, BigDecimal> respuesta = new HashMap<>();
+        respuesta.put("reembolsableTarjeta", fondos.reembolsableTarjeta(usuario.id()));
+        return respuesta;
     }
 
     @Operation(summary = "Retira fondos disponibles con el código de verificación (CU-22)",
-        description = "Primero POST /fondos/otp con la operación RETIRO y el mismo monto.")
-    @ApiResponse(responseCode = "201", description = "Retiro registrado")
+        description = "Primero POST /fondos/otp con la operación RETIRO y el mismo monto. Lo depositado por Stripe "
+            + "vuelve a la tarjeta (aTarjeta); el resto llega por transferencia bancaria (porTransferencia).")
+    @ApiResponse(responseCode = "201", description = "Retiro registrado con su desglose")
     @ApiResponse(responseCode = "401", description = "Código incorrecto o vencido")
     @ApiResponse(responseCode = "403", description = "No es un inversionista ACTIVO")
-    @ApiResponse(responseCode = "409", description = "Saldo disponible insuficiente (FONDOS_INSUFICIENTES)")
+    @ApiResponse(responseCode = "409", description = "FONDOS_INSUFICIENTES, LIMITE_* o REEMBOLSO_RECHAZADO")
+    @ApiResponse(responseCode = "503", description = "PAGOS_NO_DISPONIBLES: no se descontó nada")
     @PostMapping("/retiros")
     @ResponseStatus(HttpStatus.CREATED)
-    public MovimientoDto retirar(@Parameter(hidden = true) UsuarioAutenticado usuario,
+    public RetiroDto retirar(@Parameter(hidden = true) UsuarioAutenticado usuario,
             @RequestHeader(name = CLAVE, required = false) String clave, @Valid @RequestBody OperacionDto cuerpo) {
         FondosOtpControlador.exigirQuePuedaMoverFondos(usuario);
-        return MovimientoDto.de(fondos.retirar(usuario.id(), cuerpo.monto(), cuerpo.codigo(), clave));
+        return RetiroDto.de(fondos.retirar(usuario.id(), cuerpo.monto(), cuerpo.codigo(), clave));
+    }
+
+    /** Monto de un depósito. */
+    @Schema(example = "{\"monto\":500.00}")
+    public record MontoDto(
+            @NotNull @DecimalMin(value = "0.50", message = "debe ser al menos USD 0.50 (mínimo de Stripe)")
+            @Digits(integer = 9, fraction = 2, message = "máximo 9 enteros y 2 decimales") BigDecimal monto) {
+    }
+
+    /** Depósito por Stripe visto desde la pantalla de regreso. */
+    public record EstadoDepositoDto(UUID depositoId, String estado, BigDecimal monto, String motivoFallo,
+            boolean acreditado) {
+
+        static EstadoDepositoDto de(FondosServicio.EstadoDepositoVista v) {
+            return new EstadoDepositoDto(v.deposito().depositoId(), v.deposito().estado(), v.deposito().monto(),
+                v.deposito().motivoFallo(), v.acreditado());
+        }
+    }
+
+    /** Retiro con su desglose: a la tarjeta y por transferencia (null en un reintento). */
+    public record RetiroDto(UUID id, String tipo, BigDecimal monto, Instant ocurridoEn, BigDecimal aTarjeta,
+            BigDecimal porTransferencia) {
+
+        static RetiroDto de(FondosServicio.RetiroHecho r) {
+            BigDecimal transferencia = r.aTarjeta() == null ? null
+                : r.movimiento().monto().abs().subtract(r.aTarjeta());
+            return new RetiroDto(r.movimiento().id(), r.movimiento().tipo().name(), r.movimiento().monto(),
+                r.movimiento().ocurridoEn(), r.aTarjeta(), transferencia);
+        }
     }
 
     /** Cuerpo de depósitos y retiros. */
