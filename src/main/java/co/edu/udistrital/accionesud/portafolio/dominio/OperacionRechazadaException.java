@@ -32,6 +32,11 @@ public class OperacionRechazadaException extends RuntimeException {
         this.codigo = codigo;
     }
 
+    public OperacionRechazadaException(String codigo, String mensaje, Throwable causa) {
+        super(mensaje, causa);
+        this.codigo = codigo;
+    }
+
     public String getCodigo() {
         return codigo;
     }

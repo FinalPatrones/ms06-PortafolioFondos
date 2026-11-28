@@ -608,6 +608,254 @@
           }
         }
       ]
+    },
+    {
+      "name": "Liquidación de comisionistas (HU-66)",
+      "item": [
+        {
+          "name": "Liquidaciones · cierre del periodo",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones/pendientes?hasta={{hoy}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "ADMINISTRADOR"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "pm.collectionVariables.set('hoy', new Date().toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 con totales y comisionistas', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const c = pm.response.json();",
+                  "  pm.expect(c.hasta).to.eql(pm.collectionVariables.get('hoy'));",
+                  "  pm.expect(c).to.have.keys('hasta', 'total', 'comisiones', 'comisionistas');",
+                  "  pm.expect(c.comisionistas).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Liquidaciones · la junta no liquida",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones/pendientes",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "JUNTA_DIRECTIVA"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Liquidaciones · pagar a quien no tiene pendientes",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "ADMINISTRADOR"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"comisionistaId\": \"00000000-0000-4000-8000-000000000066\", \"hasta\": \"{{hoy}}\", \"fechaPago\": \"{{hoy}}\", \"referencia\": \"TRF-POSTMAN\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 SIN_COMISIONES_PENDIENTES', () => {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().codigo).to.eql('SIN_COMISIONES_PENDIENTES');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Liquidaciones · referencia muy corta",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "ADMINISTRADOR"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"comisionistaId\": \"00000000-0000-4000-8000-000000000066\", \"hasta\": \"{{hoy}}\", \"fechaPago\": \"{{hoy}}\", \"referencia\": \"X\"}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('422 DATOS_INVALIDOS', () => {",
+                  "  pm.response.to.have.status(422);",
+                  "  pm.expect(pm.response.json().codigo).to.eql('DATOS_INVALIDOS');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Liquidaciones · historial",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones?tamano=5",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "ADMINISTRADOR"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 paginado', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const p = pm.response.json();",
+                  "  pm.expect(p.tamano).to.eql(5);",
+                  "  pm.expect(p.contenido).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Liquidaciones · detalle inexistente",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/admin/comisiones/liquidaciones/00000000-0000-4000-8000-000000000067",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "9a1f0c2e-5b7d-4e3a-8c61-0d2e4f6a8b10"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "ADMINISTRADOR"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ],
   "variable": [
@@ -633,6 +881,10 @@
     },
     {
       "key": "codigoOtp",
+      "value": ""
+    },
+    {
+      "key": "hoy",
       "value": ""
     }
   ]
