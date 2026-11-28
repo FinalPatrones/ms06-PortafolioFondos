@@ -6,6 +6,7 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 
 ## Hecho
 
+- [x] 27-nov · **Liquidación de comisionistas (HU-66 · RF-54 · CU-31):** `GET /admin/comisiones/liquidaciones/pendientes?hasta=` (cierre por comisionista, cliente y orden), `POST /admin/comisiones/liquidaciones` (pago con fecha y referencia; 409 `SIN_COMISIONES_PENDIENTES`, `TOTAL_DESACTUALIZADO`, `REFERENCIA_REPETIDA`), historial y detalle. V4: columnas de la liquidación, triggers que la vuelven definitiva. Rama `feat/ms06/comisiones/liquidacion-comisionistas`. Apunte `2026-11-27-liquidacion-comisionistas.md`.
 - [x] 25-nov · **Retiros por transferencia, solo de lo liquidado:** el retiro ya no reembolsa a la tarjeta (sale completo por el custodio). `GET /fondos/retiros/disponible` y la validación del retiro (también al pedir el código) no pasan del `cash_withdrawable` real de Alpaca (retiene los depósitos ACH unos días), preguntando a ms05 (`GET /interno/cuentas/{id}/retirable`), con la fecha de liberación; 409 `FONDOS_EN_LIQUIDACION`, 503 `CUSTODIO_NO_DISPONIBLE`. El detalle de depósitos y retiros trae `transferencia`. Se quitan `/fondos/retiros/reembolsable` y `REEMBOLSO_RECHAZADO`. Puerto `Custodio` con `Ms05Transferencias` (`MS05_URL`). Rama `feat/ms06/fondos/retiros-por-transferencia`. Apunte `2026-11-25-retiros-por-transferencia.md`.
 - [x] 25-nov · **Depósitos y retiros con Stripe (ms11):** `POST /fondos/depositos/checkout`, `GET /fondos/depositos/{id}`, `GET /fondos/retiros/reembolsable`; acreditación idempotente `POST /interno/fondos/depositos` (409 `LIMITE_*` → ms11 devuelve el pago) y reversos `POST /interno/fondos/reversos`; retiro con reembolso a la tarjeta (`aTarjeta`/`porTransferencia`, rollback si Stripe lo rechaza); el depósito con código y su OTP responden 410 `DEPOSITO_POR_STRIPE`; un depósito por Stripe rechazado por el custodio se devuelve a la tarjeta. Puerto `PasarelaPagos` con `Ms11Pagos`. Rama `feat/ms06/fondos/depositos-stripe`. Apunte `2026-11-25-depositos-stripe.md`.
 - [x] 19-nov · Filtro `ticker` en `GET /fondos/movimientos` para el desglose de compras del portafolio. Rama `feat/ms06/fondos/filtro-ticker-movimientos`.
@@ -30,4 +31,6 @@ Estados: `[ ]` pendiente · `[~]` en curso · `[x]` hecho (con fecha).
 ## 2026-11-05 · Sprint 4 (rama `feat/ms06/fondos/libro-contable-saga`)
 - [x] S4-01 modelo 3FN · S4-02 depósito y retiro con OTP · S4-03 comisión 2 % y 60/40.
 - [x] S4-08 liquidación y compensación con inbox · S4-10 portafolio valorizado y saldo.
-- [ ] Conciliación con Alpaca, liquidación de comisionistas, colección Postman de la saga.
+- [ ] Conciliación con Alpaca, colección Postman de la saga.
+- [ ] Evento `ComisionistaLiquidado` (aviso al comisionista por ms08 y evidencia en ms09), con su binding en inf05 antes de publicarlo.
+- [ ] Que ms12 muestre `LIQUIDADA` en `/asesoria/comisiones` (hoy `POR_LIQUIDAR`): exponer `liquidacionId` en `/interno/comisiones/ordenes`.
