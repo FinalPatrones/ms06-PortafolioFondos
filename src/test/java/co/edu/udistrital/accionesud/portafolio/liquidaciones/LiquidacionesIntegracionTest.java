@@ -2,6 +2,8 @@ package co.edu.udistrital.accionesud.portafolio.liquidaciones;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +40,7 @@ import tools.jackson.databind.json.JsonMapper;
 class LiquidacionesIntegracionTest extends PruebaConPostgres {
 
     private static final String RUTA = "/admin/comisiones/liquidaciones";
+    private static final String MIAS = "/comisionistas/me/liquidaciones";
     /** El movimiento lleva la hora de ms06 al liquidar, no la del evento: el cierre va hasta hoy. */
     private static final String HASTA = LocalDate.now(ZoneOffset.UTC).toString();
     private static final String AYER = LocalDate.now(ZoneOffset.UTC).minusDays(1).toString();
@@ -250,6 +253,89 @@ class LiquidacionesIntegracionTest extends PruebaConPostgres {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.tamano").value(100))
             .andExpect(jsonPath("$.pagina").value(0));
+    }
+
+    @Test
+    void elComisionistaVeSuPendienteSusLiquidacionesYSoloLoSuyo() throws Exception {
+        UUID comisionista = UUID.randomUUID();
+        UUID otro = UUID.randomUUID();
+        UUID cliente = UUID.randomUUID();
+        UUID pagada = comprar(cliente, comisionista);
+        comprar(UUID.randomUUID(), otro);
+
+        mvc.perform(como(get(MIAS + "/pendiente"), comisionista, "COMISIONISTA,INVERSIONISTA"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.hasta").value(HASTA))
+            .andExpect(jsonPath("$.total").value(8.0))
+            .andExpect(jsonPath("$.comisiones").value(1))
+            .andExpect(jsonPath("$.clientes[0].clienteId").value(cliente.toString()));
+        mvc.perform(como(get(MIAS + "/pendiente").param("hasta", AYER), comisionista, "COMISIONISTA"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(0.0))
+            .andExpect(jsonPath("$.primeraComision").isEmpty())
+            .andExpect(jsonPath("$.clientes.length()").value(0));
+
+        String creada = mvc.perform(comoAdmin(post(RUTA)).contentType(MediaType.APPLICATION_JSON)
+                .content(pago(comisionista, "TRF-400", "8.00")))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = json.readTree(creada).path("liquidacion").path("id").stringValue();
+        UUID pendiente = comprar(cliente, comisionista);
+
+        mvc.perform(como(get(MIAS), comisionista, "COMISIONISTA"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.contenido[0].id").value(id))
+            .andExpect(jsonPath("$.contenido[0].referencia").value("TRF-400"))
+            .andExpect(jsonPath("$.contenido[0].registradaPor").doesNotExist());
+        mvc.perform(como(get(MIAS + "/" + id), comisionista, "COMISIONISTA"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.liquidacion.total").value(8.0))
+            .andExpect(jsonPath("$.liquidacion.registradaPor").doesNotExist())
+            .andExpect(jsonPath("$.clientes[0].ordenes[0].ordenId").value(pagada.toString()));
+        mvc.perform(como(get(MIAS + "/pendiente"), comisionista, "COMISIONISTA"))
+            .andExpect(jsonPath("$.total").value(8.0))
+            .andExpect(jsonPath("$.clientes[0].ordenes[0].ordenId").value(pendiente.toString()));
+
+        mvc.perform(como(get(MIAS + "/" + id), otro, "COMISIONISTA"))
+            .andExpect(status().isNotFound());
+        mvc.perform(como(get(MIAS), otro, "COMISIONISTA"))
+            .andExpect(jsonPath("$.total").value(0));
+        mvc.perform(como(get(MIAS), comisionista, "INVERSIONISTA"))
+            .andExpect(status().isForbidden());
+        mvc.perform(como(get(MIAS).param("tamano", "0").param("pagina", "-1"), comisionista, "COMISIONISTA"))
+            .andExpect(jsonPath("$.tamano").value(1))
+            .andExpect(jsonPath("$.pagina").value(0));
+
+        mvc.perform(get("/interno/comisiones/ordenes").param("ids", pagada + "," + pendiente))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.ordenId == '" + pagada + "')].parteLiquidada").value(8.0))
+            .andExpect(jsonPath("$[?(@.ordenId == '" + pagada + "')].liquidacionId").value(id))
+            .andExpect(jsonPath("$[?(@.ordenId == '" + pendiente + "')].parteLiquidada").value(0))
+            .andExpect(jsonPath("$[?(@.ordenId == '" + pendiente + "')].liquidacionId").value(contains(nullValue())));
+    }
+
+    @Test
+    void elPagoPublicaComisionistaLiquidadoEnElOutbox() throws Exception {
+        UUID comisionista = UUID.randomUUID();
+        comprar(UUID.randomUUID(), comisionista);
+        String creada = mvc.perform(comoAdmin(post(RUTA)).contentType(MediaType.APPLICATION_JSON)
+                .content(pago(comisionista, "TRF-500", null)))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = json.readTree(creada).path("liquidacion").path("id").stringValue();
+
+        String payload = jdbc.sql("SELECT payload::text FROM outbox WHERE tipo_evento = 'ComisionistaLiquidado' "
+                + "AND agregado_id = :id").param("id", UUID.fromString(id)).query(String.class).single();
+        JsonNode e = json.readTree(payload);
+        assertThat(e.path("productor").stringValue()).isEqualTo("ms06");
+        assertThat(e.path("liquidacionId").stringValue()).isEqualTo(id);
+        assertThat(e.path("usuarioId").stringValue()).isEqualTo(comisionista.toString());
+        assertThat(e.path("comisionistaId").stringValue()).isEqualTo(comisionista.toString());
+        assertThat(e.path("total").stringValue()).isEqualTo("8.00");
+        assertThat(e.path("moneda").stringValue()).isEqualTo("USD");
+        assertThat(e.path("comisiones").intValue()).isEqualTo(1);
+        assertThat(e.path("referencia").stringValue()).isEqualTo("TRF-500");
+        assertThat(e.path("fechaPago").stringValue()).isEqualTo(HASTA);
+        assertThat(e.path("periodoHasta").stringValue()).isEqualTo(HASTA);
     }
 
     @Test

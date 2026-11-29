@@ -29,6 +29,7 @@ public class LiquidacionesComisionistas {
         + " WHERE c.comisionista_id IS NOT NULL AND c.liquidacion_id IS NULL AND c.parte_comisionista > 0"
         + " AND m.ocurrido_en < :hasta";
     private static final String ORDEN = " ORDER BY m.ocurrido_en, c.movimiento_id";
+    private static final String DEL_COMISIONISTA = " AND c.comisionista_id = :comisionista";
     private static final String HASTA = "hasta";
     private static final String COMISIONISTA = "comisionista";
 
@@ -44,9 +45,16 @@ public class LiquidacionesComisionistas {
             .query((rs, n) -> comision(rs)).list();
     }
 
+    /** Las pendientes de un comisionista, sin bloquear (consulta del propio comisionista). */
+    public List<ComisionComisionista> pendientesDe(UUID comisionista, Instant hasta) {
+        return jdbc.sql(SQL_PENDIENTES + DEL_COMISIONISTA + ORDEN)
+            .param(HASTA, Timestamp.from(hasta)).param(COMISIONISTA, comisionista)
+            .query((rs, n) -> comision(rs)).list();
+    }
+
     /** Las pendientes de un comisionista, bloqueadas para liquidarlas en esta transacción. */
     public List<ComisionComisionista> pendientesParaLiquidar(UUID comisionista, Instant hasta) {
-        return jdbc.sql(SQL_PENDIENTES + " AND c.comisionista_id = :comisionista" + ORDEN + " FOR UPDATE OF c")
+        return jdbc.sql(SQL_PENDIENTES + DEL_COMISIONISTA + ORDEN + " FOR UPDATE OF c")
             .param(HASTA, Timestamp.from(hasta)).param(COMISIONISTA, comisionista)
             .query((rs, n) -> comision(rs)).list();
     }

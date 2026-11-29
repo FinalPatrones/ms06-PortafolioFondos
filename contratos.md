@@ -1,6 +1,6 @@
 # Contratos — ms06 Portafolio y Fondos
 
-> **Estado (5-nov):** implementados los endpoints de fondos, portafolio, PyG, parámetros de comisión y los internos de la saga. Esquemas completos en `/docs/openapi.json` (por la IP: `/ms06/docs/`). Errores RFC 9457 con `codigo` (`FONDOS_INSUFICIENTES`, `ACCIONES_INSUFICIENTES`, `NO_ENCONTRADO`, `DATOS_INVALIDOS`, `SIN_PERMISO`). Pendiente: `/comisionistas/me/liquidaciones`. **Implementado (4 nov):** `POST /fondos/otp` y el cliente del código de ms01 (sección "Depósitos y retiros con código").
+> **Estado (5-nov):** implementados los endpoints de fondos, portafolio, PyG, parámetros de comisión y los internos de la saga. Esquemas completos en `/docs/openapi.json` (por la IP: `/ms06/docs/`). Errores RFC 9457 con `codigo` (`FONDOS_INSUFICIENTES`, `ACCIONES_INSUFICIENTES`, `NO_ENCONTRADO`, `DATOS_INVALIDOS`, `SIN_PERMISO`). **28-nov:** `/comisionistas/me/liquidaciones` (el comisionista ve lo suyo) y el evento `ComisionistaLiquidado`. **Implementado (4 nov):** `POST /fondos/otp` y el cliente del código de ms01 (sección "Depósitos y retiros con código").
 
 **Convenciones de rutas**
 
@@ -23,7 +23,8 @@
 | GET | `/fondos/movimientos` | JWT | Libro de movimientos con filtros `tipo`, `ticker` (19-nov, desglose de compras de una posición), `desde`, `hasta`, `pagina` y `tamano`. |
 | GET | `/fondos/movimientos/{id}` | JWT | Desglose: valor, comisión de Acciones UD y comisión del comisionista. |
 | GET | `/pyg?desde=&hasta=` | JWT | Ganancias y pérdidas en el periodo. |
-| GET | `/comisionistas/me/liquidaciones` | JWT · comisionista | Pendiente: inf01 envía `/api/comisionistas/*` a ms12; la vista del comisionista sigue saliendo de ms12 (`/asesoria/comisiones`). |
+| GET | `/comisionistas/me/liquidaciones/pendiente?hasta=` | JWT · comisionista | **28-nov (HU-66):** lo que se le debe al comisionista y no se ha pagado hasta `hasta` (UTC, incluido; por defecto hoy): `{ hasta, total, comisiones, primeraComision, ultimaComision, clientes: [...] }` (clientes y órdenes como en el cierre del administrador). Sin comisiones: total 0, fechas `null`. 403 si no es `COMISIONISTA`. |
+| GET | `/comisionistas/me/liquidaciones?pagina=&tamano=` · `/comisionistas/me/liquidaciones/{id}` | JWT · comisionista | **28-nov:** sus liquidaciones (la más reciente primero; `tamano` ≤ 100) `{ contenido: [{ id, periodoDesde, periodoHasta, total, comisiones, fechaPago, referencia, notas, liquidadaEn }], pagina, tamano, total }` y el detalle `{ liquidacion, clientes }`. Sin `registradaPor`. 404 si no existe **o es de otro comisionista**. inf01 ya enruta este prefijo a ms06 (el resto de `/api/comisionistas` va a ms12). |
 | GET, PUT | `/admin/comisiones/parametros` | JWT · administrador | Porcentaje por mercado y división Acciones UD / comisionista. |
 | GET | `/admin/comisiones/liquidaciones/pendientes?hasta=` | JWT · administrador | **27-nov (HU-66 · RF-54 · CU-31):** cierre del periodo. Lo que se debe a cada comisionista hasta el día `hasta` (UTC, incluido; por defecto hoy): `{ hasta, total, comisiones, comisionistas: [{ comisionistaId, total, comisiones, primeraComision, ultimaComision, clientes: [{ clienteId, total, comisiones, ordenes: [{ ordenId, ticker, tipoMovimiento, ultimaEjecucion, ejecuciones, base, porcentaje, comision, parteComisionista }] }] }] }`. Solo cuenta la parte del comisionista. |
 | POST | `/admin/comisiones/liquidaciones` | JWT · administrador | **27-nov:** registra el pago `{ comisionistaId, hasta, fechaPago, referencia (3–100), notas? (≤ 500), totalEsperado? }` de todas sus comisiones pendientes hasta `hasta`. 201 `{ liquidacion, clientes }`. Definitivo (trigger: `comision.liquidacion_id` solo pasa de nulo a un valor; la liquidación es append-only). 409 `SIN_COMISIONES_PENDIENTES`, `TOTAL_DESACTUALIZADO` (si `totalEsperado` no coincide), `REFERENCIA_REPETIDA` (misma referencia para el mismo comisionista); 422 `DATOS_INVALIDOS`. |
@@ -31,7 +32,7 @@
 | GET | `/admin/comisiones/fondo?desde=&hasta=` · `/fondo/movimientos?desde=&hasta=&comisionista=&pagina=&tamano=` · `/fondo/movimientos.csv` | JWT · administrador o junta directiva | **15-nov:** fondo de Acciones UD: saldo, totales del periodo, entradas por mes, `consistente` y libro append-only con saldo encadenado y origen de cada comisión. |
 | POST | `/interno/fondos/validar` | Interno (ms04) | Valida fondos (compra) o acciones (venta). |
 | POST | `/interno/comisiones/calcular` | Interno (ms04) | Calcula la comisión de una orden. |
-| GET | `/interno/comisiones/ordenes?ids=` | Red backend (ms12) | **19-nov.** Comisión cobrada por orden (suma de sus ejecuciones): `[{ ordenId, base, porcentaje, total, parteAccionesUd, parteComisionista }]`; las órdenes sin ejecutar no aparecen. Hasta 200 ids. |
+| GET | `/interno/comisiones/ordenes?ids=` | Red backend (ms12) | **19-nov.** Comisión cobrada por orden (suma de sus ejecuciones): `[{ ordenId, base, porcentaje, total, parteAccionesUd, parteComisionista, parteLiquidada, liquidacionId }]`; las órdenes sin ejecutar no aparecen. **28-nov:** `parteLiquidada` es lo ya pagado al comisionista y `liquidacionId` la liquidación más reciente que pagó alguna ejecución (`null` si nada); ms12 deduce `LIQUIDADA`, `PARCIAL` o `POR_LIQUIDAR`. Hasta 200 ids. |
 | POST | `/interno/reservas` | Interno (ms04) | Crea la reserva de fondos o acciones (idempotente por `ordenId`). |
 | DELETE | `/interno/reservas/{reservaId}` | Interno (ms04) | Libera lo que quede de la reserva. |
 | POST | `/interno/fondos/depositos` | Interno (ms11) | **25-nov:** acredita un depósito que Stripe confirmó, idempotente por `depositoId` (referencia `STRIPE:<depositoId>`): 201 nuevo, 200 si ya estaba. 409 `LIMITE_*` si el custodio no lo aceptaría (ms11 devuelve el pago). |
@@ -78,6 +79,7 @@ Antes de enviar el código (`POST /fondos/otp`) y al confirmar, ms06 rechaza con
 | `PortafolioActualizado` | `/critico` → `/soporte` | ms08, ms10, ms13 |
 | `ComisionLiquidada` | `/critico` → `/soporte` | ms09, ms10 |
 | `FondosDepositados` / `FondosRetirados` | `/critico` → `/soporte` | ms05 (transferencia en Alpaca), ms09 |
+| `ComisionistaLiquidado` (28-nov) | `/critico` → `/soporte` | ms08 (aviso al comisionista), ms09 |
 
 Todos van al exchange `acciones.eventos` con la clave de enrutamiento igual al nombre del evento, `message_id` = `eventId`, `type` = tipo y `correlation_id` = `ordenId` cuando lo hay. El sobre es plano: `eventId`, `tipo`, `version` (1), `productor` (`ms06`) y `ocurridoEn` al mismo nivel que los datos. Montos y cantidades van como **texto decimal** (`toPlainString`), nunca como número.
 
@@ -127,6 +129,19 @@ Sale al liquidar una ejecución (`OrdenEjecutada` u `OrdenEjecucionParcial`), co
 | `pygRealizada` | Solo en ventas: ingreso neto menos costo base de lo vendido (2 decimales); `null` en compras. |
 
 ms13 los reenvía al navegador como el mensaje `saldo`. La valorización a precio de mercado no viaja en el evento: la pantalla la pide a `GET /portafolio`.
+
+### `ComisionistaLiquidado` (versión 1, 28-nov)
+
+Sale en la misma transacción en que el administrador registra el pago (`POST /admin/comisiones/liquidaciones`). Agregado `LiquidacionComisionista`. No necesita bindings nuevos: el Shovel copia todo `/critico` a `/soporte`, donde ms08 y ms09 consumen `#`.
+
+| Campo | Contenido |
+|---|---|
+| `liquidacionId` | Liquidación registrada. |
+| `usuarioId`, `comisionistaId` | El comisionista al que se pagó (los dos con el mismo valor: ms08 y ms09 ubican al usuario por `usuarioId`). |
+| `total`, `moneda` | Lo pagado (2 decimales, texto) y `USD`. |
+| `comisiones` | Cuántas comisiones pagó. |
+| `periodoDesde`, `periodoHasta`, `fechaPago` | Fechas `AAAA-MM-DD` (UTC). |
+| `referencia` | Referencia del pago (transferencia, comprobante). Las notas no viajan. |
 
 ## Eventos consumidos (con inbox por `event_id`)
 

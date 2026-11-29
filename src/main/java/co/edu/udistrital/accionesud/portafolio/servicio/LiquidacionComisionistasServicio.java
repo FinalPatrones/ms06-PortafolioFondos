@@ -1,6 +1,7 @@
 package co.edu.udistrital.accionesud.portafolio.servicio;
 
 import co.edu.udistrital.accionesud.portafolio.dominio.OperacionRechazadaException;
+import co.edu.udistrital.accionesud.portafolio.eventos.Eventos;
 import co.edu.udistrital.accionesud.portafolio.liquidaciones.LiquidacionesComisionistas;
 import co.edu.udistrital.accionesud.portafolio.liquidaciones.LiquidacionesComisionistas.ComisionComisionista;
 import co.edu.udistrital.accionesud.portafolio.liquidaciones.LiquidacionesComisionistas.Liquidacion;
@@ -24,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Liquidación de comisionistas (HU-66 · RF-54 · CU-31). El administrador cierra el periodo
  * hasta una fecha, ve lo que se le debe a cada comisionista con el detalle por cliente y por
  * orden, y registra el pago (fecha y referencia). Las fechas son días UTC, como en el fondo.
+ * El comisionista consulta lo suyo: lo pendiente, sus liquidaciones y el detalle de cada una.
+ * Cada pago publica {@code ComisionistaLiquidado} por el outbox (ms08 le avisa, ms09 lo audita).
  */
 @Service
 public class LiquidacionComisionistasServicio {
@@ -36,10 +39,12 @@ public class LiquidacionComisionistasServicio {
     private static final int NOTAS_MAXIMA = 500;
 
     private final LiquidacionesComisionistas repositorio;
+    private final Eventos eventos;
     private final Clock reloj;
 
-    public LiquidacionComisionistasServicio(LiquidacionesComisionistas repositorio, Clock reloj) {
+    public LiquidacionComisionistasServicio(LiquidacionesComisionistas repositorio, Eventos eventos, Clock reloj) {
         this.repositorio = repositorio;
+        this.eventos = eventos;
         this.reloj = reloj;
     }
 
@@ -84,7 +89,45 @@ public class LiquidacionComisionistasServicio {
                 "Ya hay una liquidación de este comisionista con la referencia " + l.referencia(), e);
         }
         repositorio.asignar(l.id(), filas.stream().map(ComisionComisionista::movimientoId).toList());
+        publicar(l);
         return new DetalleLiquidacion(l, clientes(filas));
+    }
+
+    /** Lo que se le debe al comisionista hasta {@code hasta} (por defecto hoy), aún sin pagar. */
+    @Transactional(readOnly = true)
+    public PendientePropio pendienteDe(UUID comisionista, LocalDate hasta) {
+        LocalDate dia = hasta == null ? hoy() : hasta;
+        List<ComisionComisionista> filas = repositorio.pendientesDe(comisionista, finDe(dia));
+        return new PendientePropio(dia, suma(filas), filas.size(),
+            filas.isEmpty() ? null : filas.get(0).ocurridoEn(),
+            filas.isEmpty() ? null : filas.get(filas.size() - 1).ocurridoEn(), clientes(filas));
+    }
+
+    /** Una liquidación del comisionista; si es de otro, responde como si no existiera. */
+    @Transactional(readOnly = true)
+    public DetalleLiquidacion detalleDe(UUID id, UUID comisionista) {
+        DetalleLiquidacion d = detalle(id);
+        if (!d.liquidacion().comisionistaId().equals(comisionista)) {
+            throw new OperacionRechazadaException(OperacionRechazadaException.NO_ENCONTRADO,
+                "No existe la liquidación");
+        }
+        return d;
+    }
+
+    /** E-nuevo {@code ComisionistaLiquidado}: va en la misma transacción que el pago. */
+    private void publicar(Liquidacion l) {
+        Map<String, Object> datos = new LinkedHashMap<>();
+        datos.put("liquidacionId", l.id().toString());
+        datos.put("usuarioId", l.comisionistaId().toString());
+        datos.put("comisionistaId", l.comisionistaId().toString());
+        datos.put("total", l.total().toPlainString());
+        datos.put("moneda", "USD");
+        datos.put("comisiones", l.comisiones());
+        datos.put("periodoDesde", l.periodoDesde().toString());
+        datos.put("periodoHasta", l.periodoHasta().toString());
+        datos.put("fechaPago", l.fechaPago().toString());
+        datos.put("referencia", l.referencia());
+        eventos.publicar(Eventos.COMISIONISTA_LIQUIDADO, "LiquidacionComisionista", l.id(), datos, l.liquidadaEn());
     }
 
     @Transactional(readOnly = true)
@@ -216,6 +259,11 @@ public class LiquidacionComisionistasServicio {
     public record OrdenComision(UUID ordenId, String ticker, String tipoMovimiento, Instant ultimaEjecucion,
             int ejecuciones, BigDecimal base, BigDecimal porcentaje, BigDecimal comision,
             BigDecimal parteComisionista) {
+    }
+
+    /** Lo pendiente de un solo comisionista; sin comisiones, total 0 y fechas nulas. */
+    public record PendientePropio(LocalDate hasta, BigDecimal total, int comisiones, Instant primeraComision,
+            Instant ultimaComision, List<ClienteComision> clientes) {
     }
 
     public record DetalleLiquidacion(Liquidacion liquidacion, List<ClienteComision> clientes) {
