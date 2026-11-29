@@ -854,8 +854,161 @@
               }
             }
           ]
+        },
+        {
+          "name": "Mis liquidaciones · lo pendiente",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/comisionistas/me/liquidaciones/pendiente?hasta={{hoy}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "5b0c3f8e-1d2a-4c55-9a77-2f4e8d1b6c90"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "COMISIONISTA"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 con el pendiente del comisionista', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const p = pm.response.json();",
+                  "  pm.expect(p).to.have.keys('hasta', 'total', 'comisiones', 'primeraComision', 'ultimaComision', 'clientes');",
+                  "  pm.expect(p.hasta).to.eql(pm.collectionVariables.get('hoy'));",
+                  "  pm.expect(p.clientes).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mis liquidaciones · historial",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/comisionistas/me/liquidaciones?pagina=0&tamano=500",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "5b0c3f8e-1d2a-4c55-9a77-2f4e8d1b6c90"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "COMISIONISTA"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 paginado, sin quién registró el pago', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const p = pm.response.json();",
+                  "  pm.expect(p.tamano).to.eql(100);",
+                  "  pm.expect(p.contenido).to.be.an('array');",
+                  "  p.contenido.forEach((l) => pm.expect(l).to.not.have.property('registradaPor'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mis liquidaciones · un inversionista no entra",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/comisionistas/me/liquidaciones",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "5b0c3f8e-1d2a-4c55-9a77-2f4e8d1b6c90"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "INVERSIONISTA"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mis liquidaciones · detalle inexistente o ajeno",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/comisionistas/me/liquidaciones/00000000-0000-4000-8000-000000000067",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Usuario-Id",
+                "value": "5b0c3f8e-1d2a-4c55-9a77-2f4e8d1b6c90"
+              },
+              {
+                "key": "X-Usuario-Roles",
+                "value": "COMISIONISTA"
+              },
+              {
+                "key": "X-Usuario-Estado",
+                "value": "ACTIVO"
+              }
+            ]
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
         }
-      ]
+      ],
+      "description": "28-nov: el comisionista consulta lo suyo en /comisionistas/me/liquidaciones (usa la variable hoy que fija el cierre del periodo)."
     }
   ],
   "variable": [

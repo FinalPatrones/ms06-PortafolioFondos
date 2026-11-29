@@ -24,6 +24,7 @@ public class OpenApiConfig implements WebMvcConfigurer {
     public static final String TAG_FONDOS = "Fondos";
     public static final String TAG_PORTAFOLIO = "Portafolio";
     public static final String TAG_ADMIN = "Administración";
+    public static final String TAG_COMISIONISTA = "Comisionista";
     public static final String TAG_INTERNO = "Interno (red backend)";
 
     @Bean
@@ -48,7 +49,10 @@ public class OpenApiConfig implements WebMvcConfigurer {
                 new Tag().name(TAG_FONDOS).description(
                     "Saldo, movimientos, depósitos y retiros con código de verificación (HU-33, HU-35)"),
                 new Tag().name(TAG_PORTAFOLIO).description("Posiciones valorizadas y ganancias o pérdidas (HU-34)"),
-                new Tag().name(TAG_ADMIN).description("Parámetros de comisión (HU-36). Solo ADMINISTRADOR."),
+                new Tag().name(TAG_ADMIN).description(
+                    "Parámetros de comisión (HU-36) y liquidación de comisionistas (HU-66). Solo ADMINISTRADOR."),
+                new Tag().name(TAG_COMISIONISTA).description(
+                    "Liquidaciones del propio comisionista: lo pendiente y lo pagado (HU-66). Solo COMISIONISTA."),
                 new Tag().name(TAG_INTERNO).description(
                     "Saga de ms04 (validar, comisión, reservas). Solo existe en la red backend: inf01 responde 404 "
                         + "a /interno/. No lleva JWT.")));

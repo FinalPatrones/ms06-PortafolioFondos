@@ -23,6 +23,7 @@ public class Eventos {
     public static final String COMISION_LIQUIDADA = "ComisionLiquidada";
     public static final String FONDOS_DEPOSITADOS = "FondosDepositados";
     public static final String FONDOS_RETIRADOS = "FondosRetirados";
+    public static final String COMISIONISTA_LIQUIDADO = "ComisionistaLiquidado";
 
     private final LibroContable libro;
     private final JsonMapper json;

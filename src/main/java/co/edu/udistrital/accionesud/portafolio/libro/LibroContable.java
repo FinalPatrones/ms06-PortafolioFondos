@@ -196,20 +196,30 @@ public class LibroContable {
         }
         return jdbc.sql("""
             SELECT m.orden_id, SUM(c.base) AS base, MAX(c.porcentaje) AS porcentaje, SUM(c.total) AS total,
-                   SUM(c.parte_acciones_ud) AS parte_acciones_ud, SUM(c.parte_comisionista) AS parte_comisionista
+                   SUM(c.parte_acciones_ud) AS parte_acciones_ud, SUM(c.parte_comisionista) AS parte_comisionista,
+                   COALESCE(SUM(c.parte_comisionista) FILTER (WHERE c.liquidacion_id IS NOT NULL), 0)
+                       AS parte_liquidada,
+                   (ARRAY_AGG(c.liquidacion_id ORDER BY m.ocurrido_en DESC)
+                       FILTER (WHERE c.liquidacion_id IS NOT NULL))[1] AS liquidacion_id
             FROM comision c JOIN movimiento m ON m.id = c.movimiento_id
             WHERE m.orden_id IN (:ordenes)
             GROUP BY m.orden_id""")
             .param("ordenes", ordenes)
             .query((rs, n) -> new ComisionOrden(rs.getObject("orden_id", UUID.class), rs.getBigDecimal("base"),
                 rs.getBigDecimal("porcentaje"), rs.getBigDecimal("total"), rs.getBigDecimal("parte_acciones_ud"),
-                rs.getBigDecimal("parte_comisionista")))
+                rs.getBigDecimal("parte_comisionista"), rs.getBigDecimal("parte_liquidada"),
+                rs.getObject("liquidacion_id", UUID.class)))
             .list();
     }
 
-    /** Comisión total de una orden: valor operado, porcentaje y reparto. */
+    /**
+     * Comisión total de una orden: valor operado, porcentaje y reparto. {@code parteLiquidada} es
+     * lo ya pagado al comisionista (HU-66) y {@code liquidacionId} la liquidación más reciente que
+     * pagó alguna ejecución de la orden (null si nada se ha pagado).
+     */
     public record ComisionOrden(UUID ordenId, BigDecimal base, BigDecimal porcentaje, BigDecimal total,
-            BigDecimal parteAccionesUd, BigDecimal parteComisionista) {
+            BigDecimal parteAccionesUd, BigDecimal parteComisionista, BigDecimal parteLiquidada,
+            UUID liquidacionId) {
     }
 
     public void insertarPyg(UUID movimientoId, PygRealizada p) {
